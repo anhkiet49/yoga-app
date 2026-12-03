@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.5.4';
+const APP_VERSION = '1.5.5';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -288,38 +288,18 @@ function compress(file, max, q, square) {
   });
 }
 // Logo: giữ nguyên toàn bộ hình (không cắt), tự bỏ viền trắng/trong suốt thừa, đặt chính giữa nền trắng vuông
+// Logo: giữ nguyên bố cục và vị trí như file gốc (không cắt, không căn lại), chỉ thu nhỏ; giữ nền trong suốt
 function fitLogo(file) {
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => {
-      const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 1200 / Math.max(W, H));
-      const w = Math.round(W * k), h = Math.round(H * k);
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
-      const d = x.getImageData(0, 0, w, h).data;
-      let x0 = w, y0 = h, x1 = -1, y1 = -1;
-      for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
-        const o = (y * w + i) * 4;
-        if (d[o + 3] > 24 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-      }
-      if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
-      // tâm = giữa vùng có hình; bán kính = điểm có hình xa tâm nhất -> toàn bộ hình nằm lọt trong vòng tròn
-      const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
-      let r2 = 0;
-      for (let y = y0; y <= y1; y++) for (let i = x0; i <= x1; i++) {
-        const o = (y * w + i) * 4;
-        if (d[o + 3] > 24 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { const dd = (i + .5 - cx) ** 2 + (y + .5 - cy) ** 2; if (dd > r2) r2 = dd; }
-      }
-      const R = Math.max(1, Math.sqrt(r2)), OUT = 512, sc = (OUT / 2) * 0.96 / R;
-      // bản cho khung tròn: vuông, hình nằm lọt vòng tròn, giữ nền trong suốt
-      const o = document.createElement('canvas'); o.width = o.height = OUT;
-      const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high';
-      ox.drawImage(c, 0, 0, w, h, OUT / 2 - cx * sc, OUT / 2 - cy * sc, w * sc, h * sc);
-      // bản theo hình: cắt sát phần có hình, giữ nguyên tỉ lệ và nền trong suốt
-      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k2 = Math.min(1, 640 / Math.max(bw, bh));
-      const r = document.createElement('canvas'); r.width = Math.round(bw * k2); r.height = Math.round(bh * k2);
-      const rx = r.getContext('2d'); rx.imageSmoothingQuality = 'high'; rx.drawImage(c, x0, y0, bw, bh, 0, 0, r.width, r.height);
-      URL.revokeObjectURL(img.src); res({ circle: o.toDataURL('image/png'), raw: r.toDataURL('image/png') });
+      const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 800 / Math.max(W, H));
+      const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let alpha = false;
+      for (let o = 3; o < d.length; o += 16) if (d[o] < 250) { alpha = true; break; }
+      const data = c.toDataURL('image/png');
+      URL.revokeObjectURL(img.src); res({ circle: data, raw: data, alpha });
     };
     img.onerror = () => rej(new Error('Không đọc được ảnh'));
     img.src = URL.createObjectURL(file);
@@ -1042,7 +1022,7 @@ VIEWS.settings = () => topBar('Thông tin phòng tập', 1) + `<main>
   <div class="card">
   <div style="display:flex;gap:14px;align-items:center">
     <div onclick="App.pickLogo()" id="s_logo" style="min-width:72px;display:flex;justify-content:center">${brandLogo('slogo')}</div>
-    <div style="flex:1"><button class="btn sm line" onclick="App.pickLogo()">Chọn logo</button>${CFG.logo ? ' <button class="btn sm red" onclick="App.clearLogo()">Bỏ logo</button>' : ''}<div class="note" style="margin:6px 0 0">Nên dùng ảnh PNG nền trong suốt.</div></div>
+    <div style="flex:1"><button class="btn sm line" onclick="App.pickLogo()">Chọn logo</button>${CFG.logo ? ' <button class="btn sm red" onclick="App.clearLogo()">Bỏ logo</button>' : ''}<div class="note" style="margin:6px 0 0">Nên dùng ảnh PNG nền trong suốt – logo giữ nguyên bố cục như file gốc.</div></div>
   </div>
   <label class="f"><span>Khung logo</span></label><div class="seg" id="s_shape">${[['circle', 'Tròn, nền trắng'], ['free', 'Theo hình (PNG)']].map(([k, l]) => `<button type="button" class="${(CFG.logoShape || 'circle') === k ? 'on' : ''}" data-v="${k}" onclick="App.segPick(this);App.logoPreview()">${l}</button>`).join('')}</div>
   <label class="f"><span>Tên phòng tập</span><input id="s_studio" value="${esc(CFG.studio)}"></label>
@@ -1076,8 +1056,10 @@ function previewColor(c, el) {
 }
 async function pickLogo() {
   const d = await pickLogoFile(); if (!d) return;
-  pendingLogo = { circle: await savePhoto(d.circle), raw: await savePhoto(d.raw) };
-  PH.set(pendingLogo.circle, d.circle); PH.set(pendingLogo.raw, d.raw); logoPreview();
+  const id = await savePhoto(d.raw); PH.set(id, d.raw);
+  pendingLogo = { circle: id, raw: id };
+  if (d.alpha) { const b = document.querySelector('#s_shape button[data-v=free]'); if (b) segPick(b); } // PNG nền trong suốt -> hiện theo hình, không khung
+  logoPreview();
 }
 function clearLogo() { pendingLogo = { circle: '', raw: '' }; logoPreview(); }
 function logoPreview() {
