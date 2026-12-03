@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -717,13 +717,17 @@ function memberForm(id) {
   <label class="f"><span>Ca tập đăng ký</span></label><div class="card ckl" style="margin-top:4px;padding:2px 14px">${live('classes').map(c => `<label><input type="checkbox" name="m_cls" value="${c.id}" ${(m.classIds || []).includes(c.id) ? 'checked' : ''}>${esc(c.name)} <small style="color:var(--mute)">${esc(c.start)} · ${(c.weekdays || []).map(w => WD[w]).join(',')}</small></label>`).join('') || '<div class="empty">Chưa tạo ca. Vào tab Ca tập để thêm.</div>'}</div>
   <label class="f"><span>Học phí riêng mỗi kỳ (để trống = theo học phí của ca)</span>${moneyInput('m_price', m.customPrice, 'Theo học phí ca')}</label>
   <label class="f"><span>Ghi chú (sức khoẻ, mục tiêu…)</span><textarea id="m_note">${esc(m.note)}</textarea></label>
-  ${id ? `<label class="f"><span>Trạng thái</span><select id="m_active"><option value="1">Đang theo học</option><option value="0" ${isOff(m) ? 'selected' : ''}>Đã nghỉ</option></select></label>` : ''}
+  ${id ? `<label class="f"><span>Trạng thái</span><select id="m_active"><option value="1">Đang theo học</option>${quitting(m) ? `<option value="q" selected>Đã báo nghỉ – nghỉ từ ${fd(m.quitDate)}</option>` : ''}<option value="0" ${isOff(m) ? 'selected' : ''}>Đã nghỉ</option></select></label>` : ''}
   <div class="btns"><button class="btn" onclick="App.submitSheet()">Lưu</button></div>
   ${id ? `<div class="btns"><button class="btn red" onclick="App.delRec('members','${id}','học viên này')">Xoá học viên</button></div>` : ''}`, async () => {
     const name = fv('m_name'); if (!name) throw new Error('Nhập họ tên');
-    const rec = { ...m, name, phone: fv('m_phone'), joinDate: fv('m_join'), note: fv('m_note'), customPrice: num(fv('m_price')) || '', classIds: [...document.querySelectorAll('input[name=m_cls]:checked')].map(i => i.value), active: id ? +fv('m_active') : 1 };
-    if (id && num(m.active) !== 0 && !isOff(m) && rec.active === 0) { rec.quitDate = today(); }
-    if (id && isOff(m) && rec.active === 1) { rec.quitDate = ''; rec.quitReason = ''; rec.restartFrom = today(); }
+    const rec = { ...m, name, phone: fv('m_phone'), joinDate: fv('m_join'), note: fv('m_note'), customPrice: num(fv('m_price')) || '', classIds: [...document.querySelectorAll('input[name=m_cls]:checked')].map(i => i.value), active: 1 };
+    const st = id ? fv('m_active') : '1';
+    if (st === '0') { rec.active = 0; if (!isOff(m)) rec.quitDate = today(); }            // nghỉ luôn từ hôm nay
+    else if (st === '1') {
+      if (isOff(m)) rec.restartFrom = today();                                            // mở lại: kỳ mới tính từ hôm nay
+      if (isOff(m) || quitting(m)) { rec.quitDate = ''; rec.quitReason = ''; }             // huỷ báo nghỉ
+    }
     if (window._newAvatar) rec.photo = await savePhoto(window._newAvatar);
     const r = await save('members', rec);
     toast('Đã lưu học viên');
