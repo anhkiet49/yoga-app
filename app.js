@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance'];
 const NUMF = ['updatedAt', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -655,6 +655,11 @@ VIEWS.more = () => topBar('Thêm') + `<main>
     <div class="item" onclick="App.backup()"><div class="t"><b>💾 Sao lưu ra file</b><small>${META.lastBackup ? 'Lần cuối ' + fd(ds(new Date(META.lastBackup))) : 'Chưa sao lưu'}</small></div><span>›</span></div>
     <div class="item" onclick="App.restore()"><div class="t"><b>♻️ Khôi phục từ file sao lưu</b><small>Gộp dữ liệu từ file .json</small></div><span>›</span></div>
   </div>
+  <div class="list" style="margin-top:12px">
+    <div class="item" onclick="App.lockApp()"><div class="t"><b>🔒 Khoá app ngay</b><small>Cần mã PIN để mở lại</small></div><span>›</span></div>
+    <div class="item" onclick="App.securityForm()"><div class="t"><b>🔑 Mã PIN & tự khoá</b><small>${(LOCK_OPTS.find(o => o[0] === num(META.lockMin)) || LOCK_OPTS[2])[1]}</small></div><span>›</span></div>
+    <div class="item" onclick="App.signOut()"><div class="t"><b style="color:var(--bad)">🚪 Đăng xuất khỏi máy này</b><small>Xoá dữ liệu trên máy; dữ liệu trên Google vẫn còn</small></div><span>›</span></div>
+  </div>
   <div class="note" style="text-align:center;margin-top:20px">Phiên bản ${APP_VERSION} · Dữ liệu lưu trên iPhone${CFG.scriptUrl ? ' và Google Sheets của bạn' : ''}</div>
 </main>`;
 
@@ -707,7 +712,7 @@ VIEWS.sync = () => topBar('Đồng bộ Google', 1) + `<main>
   <div class="note">Dữ liệu và ảnh được tự động lưu thêm vào Google Sheets / Google Drive của chính bạn mỗi khi có mạng. Xoá app hay đổi máy chỉ cần nhập lại 2 thông tin dưới đây là dữ liệu tự về.</div>
   <div class="card">
   <label class="f" style="margin-top:0"><span>Địa chỉ ứng dụng web (Apps Script)</span><input id="y_url" value="${esc(CFG.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
-  <label class="f"><span>Mật khẩu đồng bộ (dòng MAT_KHAU trong Code.gs)</span><input id="y_key" value="${esc(CFG.key)}"></label>
+  <label class="f"><span>Mật khẩu đồng bộ (dòng MAT_KHAU trong Code.gs)</span><input id="y_key" type="password" value="${esc(CFG.key)}"></label>
   <div class="btns"><button class="btn" onclick="App.saveSync()">Lưu & đồng bộ ngay</button></div></div>
   ${CFG.scriptUrl ? `<div class="card"><div class="kv"><span>Trạng thái</span><b>${syncState === 'err' ? 'Lỗi' : syncState === 'ok' ? 'Tốt' : '—'}</b></div><div class="kv"><span>Lần đồng bộ cuối</span><b>${META.lastSync ? new Date(META.lastSync).toLocaleString('vi-VN') : 'chưa'}</b></div><div class="kv"><span>Thay đổi đang chờ</span><b>${pendingCount()}</b></div>${syncMsg ? `<div class="note" style="color:var(--bad)">${esc(syncMsg)}</div>` : ''}
   <div class="btns"><button class="btn line" onclick="App.syncNow(1)">Đồng bộ ngay</button></div></div>` : ''}
@@ -963,6 +968,120 @@ function restore() {
   fp.click();
 }
 
+/* ---------- đăng nhập, mã PIN, đăng xuất ---------- */
+let hiddenAt = 0, pinFails = 0, pinWaitUntil = 0;
+const LOCK_OPTS = [[0, 'Ngay khi rời app'], [1, 'Sau 1 phút'], [5, 'Sau 5 phút'], [15, 'Sau 15 phút'], [60, 'Sau 1 giờ']];
+async function hashPin(pin, salt) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function lockScreen(html) { const l = $('#lock'); l.innerHTML = '<div class="box"><img class="logo" src="icon-192.png" alt="">' + html + '</div>'; l.classList.add('show'); const i = l.querySelector('input'); if (i) setTimeout(() => i.focus(), 150); }
+function hideLock() { $('#lock').classList.remove('show'); $('#lock').innerHTML = ''; }
+const isLocked = () => $('#lock').classList.contains('show');
+
+function showLogin(err) {
+  lockScreen(`<h1>Đăng nhập phòng tập</h1><p>Nhập địa chỉ và mật khẩu đồng bộ do người cài đặt cung cấp. Dữ liệu phòng tập sẽ tự tải về máy.</p>
+  <label class="f"><span>Địa chỉ đồng bộ</span><input id="l_url" value="${esc(CFG.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"></label>
+  <label class="f"><span>Mật khẩu đồng bộ</span><input id="l_key" type="password" autocapitalize="off" autocorrect="off"></label>
+  <div class="err" id="l_err">${esc(err || '')}</div>
+  <button class="btn full" id="l_btn" onclick="App.doLogin()">Đăng nhập</button>
+  <button class="link" onclick="App.localMode()">Dùng không đồng bộ (chỉ lưu trên máy này)</button>`);
+}
+async function doLogin() {
+  const url = fv('l_url'), key = fv('l_key');
+  if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(url)) return $('#l_err').textContent = 'Địa chỉ đồng bộ chưa đúng (phải bắt đầu bằng https://script.google.com/ và kết thúc bằng /exec)';
+  if (!key) return $('#l_err').textContent = 'Nhập mật khẩu đồng bộ';
+  if (!navigator.onLine) return $('#l_err').textContent = 'Cần có mạng để đăng nhập lần đầu';
+  $('#l_btn').textContent = 'Đang kiểm tra…'; $('#l_btn').disabled = true;
+  const old = { u: CFG.scriptUrl, k: CFG.key };
+  CFG.scriptUrl = url; CFG.key = key;
+  try { await api('ping', {}); }
+  catch (e) { CFG.scriptUrl = old.u; CFG.key = old.k; $('#l_btn').textContent = 'Đăng nhập'; $('#l_btn').disabled = false; return $('#l_err').textContent = e.message; }
+  await IDB.put('meta', CFG);
+  META.setupDone = 1; META.lastSync = 0; await IDB.put('meta', META);
+  TABLES.forEach(t => S[t].forEach(r => r._dirty = 1));
+  syncNow().then(() => render());
+  showPinSetup();
+}
+async function localMode() {
+  if (!confirm('Không đồng bộ thì dữ liệu chỉ nằm trên máy này: xoá app hoặc mất máy là mất dữ liệu (trừ khi bạn tự sao lưu ra file). Tiếp tục?')) return;
+  META.setupDone = 1; await IDB.put('meta', META); showPinSetup();
+}
+function showPinSetup(change) {
+  lockScreen(`<h1>${change ? 'Đổi mã PIN' : 'Tạo mã PIN'}</h1><p>Mã PIN 4–6 chữ số, dùng để mở app trên máy này. Mỗi máy có thể đặt mã riêng.</p>
+  <label class="f"><span>Mã PIN mới</span><input id="p1" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></label>
+  <label class="f"><span>Nhập lại mã PIN</span><input id="p2" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></label>
+  <div class="err" id="p_err"></div>
+  <button class="btn full" onclick="App.savePin()">Lưu mã PIN</button>
+  ${change ? '<button class="link" onclick="App.hideLock()">Huỷ</button>' : ''}`);
+}
+async function savePin() {
+  const a = fv('p1'), b = fv('p2');
+  if (!/^\d{4,6}$/.test(a)) return $('#p_err').textContent = 'Mã PIN phải gồm 4 đến 6 chữ số';
+  if (a !== b) return $('#p_err').textContent = 'Hai lần nhập không khớp';
+  META.pinSalt = uid(); META.pinHash = await hashPin(a, META.pinSalt); META.pinLen = a.length;
+  if (META.lockMin === undefined) META.lockMin = 5;
+  await IDB.put('meta', META);
+  hideLock(); render(); toast('Đã lưu mã PIN');
+}
+function lockApp() {
+  if (!META.pinHash) return;
+  closeSheet();
+  lockScreen(`<h1>${esc(CFG.studio || 'Phòng tập Yoga')}</h1><p>Nhập mã PIN để mở app</p>
+  <input id="u_pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="${META.pinLen || 6}" autocomplete="off" oninput="App.tryPin(this)">
+  <div class="err" id="u_err"></div>
+  <button class="link" onclick="App.forgotPin()">Quên mã PIN?</button>`);
+}
+async function tryPin(el) {
+  const v = el.value.replace(/\D/g, ''); el.value = v;
+  if (v.length < (META.pinLen || 4)) return;
+  if (Date.now() < pinWaitUntil) { el.value = ''; return $('#u_err').textContent = 'Nhập sai nhiều lần, thử lại sau ' + Math.ceil((pinWaitUntil - Date.now()) / 1000) + ' giây'; }
+  if (await hashPin(v, META.pinSalt) === META.pinHash) { pinFails = 0; hideLock(); IX = null; render(); syncNow(); return; }
+  pinFails++; el.value = '';
+  if (pinFails >= 5) { pinWaitUntil = Date.now() + 30000 * (pinFails - 4); $('#u_err').textContent = 'Sai mã PIN ' + pinFails + ' lần. Chờ ' + 30 * (pinFails - 4) + ' giây.'; }
+  else $('#u_err').textContent = 'Mã PIN không đúng (' + pinFails + '/5)';
+}
+function forgotPin() {
+  if (!CFG.scriptUrl) {
+    lockScreen(`<h1>Quên mã PIN</h1><p>App đang không đồng bộ Google nên không có cách xác minh khác. Chỉ có thể đăng xuất và <b>xoá toàn bộ dữ liệu trên máy này</b>.</p>
+    <button class="btn full red" onclick="App.signOut(true)">Đăng xuất và xoá dữ liệu</button><button class="link" onclick="App.lockApp()">Quay lại</button>`);
+    return;
+  }
+  lockScreen(`<h1>Quên mã PIN</h1><p>Nhập mật khẩu đồng bộ của phòng tập để đặt lại mã PIN (cần có mạng).</p>
+  <label class="f"><span>Mật khẩu đồng bộ</span><input id="f_key" type="password" autocapitalize="off" autocorrect="off"></label>
+  <div class="err" id="f_err"></div>
+  <button class="btn full" onclick="App.verifyForgot()">Xác minh</button><button class="link" onclick="App.lockApp()">Quay lại</button>`);
+}
+async function verifyForgot() {
+  const k = fv('f_key');
+  if (!navigator.onLine) return $('#f_err').textContent = 'Cần có mạng để xác minh';
+  if (k !== CFG.key) return $('#f_err').textContent = 'Mật khẩu đồng bộ không đúng';
+  try { await api('ping', {}); } catch (e) { return $('#f_err').textContent = e.message; }
+  showPinSetup();
+}
+async function signOut(force) {
+  if (!force) {
+    if (CFG.scriptUrl) {
+      toast('Đang lưu dữ liệu lên Google…');
+      await syncNow();
+      const ph = (await IDB.all('photos')).filter(p => p._dirty).length;
+      const pend = pendingCount() + ph;
+      if (pend && !confirm('Còn ' + pend + ' thay đổi chưa lưu được lên Google (có thể do mất mạng). Đăng xuất bây giờ sẽ MẤT các thay đổi này. Vẫn đăng xuất?')) return;
+      if (!pend && !confirm('Đăng xuất khỏi máy này? Dữ liệu đã lưu trên Google; đăng nhập lại là tải về đầy đủ.')) return;
+    } else if (!confirm('App đang KHÔNG đồng bộ Google. Đăng xuất sẽ XOÁ VĨNH VIỄN toàn bộ dữ liệu trên máy này. Nên bấm "Sao lưu ra file" trước. Vẫn đăng xuất?')) return;
+  }
+  try { IDB.db.close(); } catch (e) { }
+  await new Promise(r => { const q = indexedDB.deleteDatabase('yoga-app'); q.onsuccess = q.onerror = q.onblocked = () => r(); });
+  location.reload();
+}
+function securityForm() {
+  openSheet(`<h2>Bảo mật<button onclick="App.closeSheet()">Đóng</button></h2>
+  <label class="f"><span>Tự khoá app</span><select id="z_lock" onchange="App.setLockMin(this.value)">${LOCK_OPTS.map(([v, l]) => `<option value="${v}" ${num(META.lockMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <div class="btns"><button class="btn line" onclick="App.closeSheet();App.showPinSetup(1)">${META.pinHash ? 'Đổi mã PIN' : 'Tạo mã PIN'}</button></div>
+  <div class="note">Mã PIN chỉ áp dụng cho máy này. Quên mã PIN thì đặt lại bằng mật khẩu đồng bộ.</div>`);
+}
+async function setLockMin(v) { META.lockMin = +v; await IDB.put('meta', META); toast('Đã lưu'); }
+
 /* ---------- khởi động ---------- */
 async function seed() {
   // id cố định + thời điểm rất cũ: khi cài lại / máy mới, dữ liệu trên Google luôn được ưu tiên, không bị nhân đôi
@@ -986,14 +1105,23 @@ async function init() {
   $('#mask').onclick = closeSheet;
   window.addEventListener('online', () => syncNow());
   window.addEventListener('offline', () => setSync('off'));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { IX = null; render(); syncNow(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); if (META.pinHash && num(META.lockMin) === 0) lockApp(); return; }
+    if (META.pinHash && !isLocked() && Date.now() - hiddenAt > num(META.lockMin) * 60000) lockApp();
+    if (!isLocked()) { IX = null; render(); syncNow(); }
+  });
   setInterval(() => syncNow(), 5 * 60 * 1000);
+  if (META.setupDone === undefined) META.setupDone = (!fresh && (CFG.scriptUrl || S.members.length)) ? 1 : 0;
   render();
+  if (!META.setupDone) showLogin();
+  else if (!META.pinHash) showPinSetup();
+  else lockApp();
   syncNow();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 }
 
 window.App = {
+  doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
   go, push, back, render, closeSheet, submitSheet, fmtMoney, syncNow, delRec,
   classForm, attend, toggleAtt, addToAttend, filterPick, memberForm, formAvatar, changeAvatar, quickAttend, delAtt,
   cardForm, cardPlanChange, pickProof, receiptForm, expenseForm, planForm, saveSettings, saveSync,

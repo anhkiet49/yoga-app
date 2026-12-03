@@ -116,6 +116,17 @@ img.av{display:block}
 .datebar button{font-size:22px;color:var(--pri);padding:4px 10px}
 .datebar input{text-align:center;font-weight:600}
 a{color:var(--pri)}
+#lock{position:fixed;inset:0;z-index:60;background:var(--bg);display:none;overflow-y:auto;padding:calc(30px + var(--safeT)) 24px calc(30px + var(--safeB))}
+#lock.show{display:block}
+#lock .box{max-width:380px;margin:0 auto;text-align:center}
+#lock .logo{width:76px;height:76px;border-radius:20px;margin:10px auto 14px;display:block}
+#lock h1{font-size:22px;margin:0 0 4px}
+#lock p{color:var(--mute);font-size:14px;margin:0 0 18px}
+#lock label.f{text-align:left}
+#lock .pin{font-size:28px;letter-spacing:12px;text-align:center;font-weight:700;padding:12px}
+#lock .err{color:var(--bad);font-size:14px;min-height:20px;margin-top:8px}
+#lock .link{color:var(--pri);font-size:15px;margin-top:18px;display:inline-block;background:none}
+#lock .btn{margin-top:16px}
 </style>
 </head>
 <body>
@@ -124,6 +135,7 @@ a{color:var(--pri)}
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
+<div id="lock"></div>
 <input type="file" id="filepick" accept="image/*" style="display:none">
 <input type="file" id="jsonpick" accept=".json,application/json" style="display:none">
 <script src="lib/xlsx.min.js" defer></script>
