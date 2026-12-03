@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.5';
+const APP_VERSION = '1.7.6';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
