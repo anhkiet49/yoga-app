@@ -1,15 +1,29 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.2.0';
-const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance'];
+const APP_VERSION = '1.3.0';
+const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings'];
 const NUMF = ['updatedAt', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq'];
 const S = {}; TABLES.forEach(t => S[t] = []);
 let CFG = {}, META = { id: 'meta', lastSync: 0, lastBackup: 0 };
 const DEF_CFG = {
   id: 'cfg', studio: 'Phòng tập Yoga', owner: '', address: '', location: '', mst: '', phone: '',
   bankBin: '', bankAcc: '', bankName: '', remindDays: 3, remindSessions: 2,
-  scriptUrl: '', key: '', msg: 'Cảm ơn bạn đã đồng hành cùng phòng tập!'
+  scriptUrl: '', key: '', msg: 'Cảm ơn bạn đã đồng hành cùng phòng tập!',
+  slogan: 'Sức khoẻ - Tâm an - Trí tuệ minh', color: '#2e7d32', logo: ''
 };
+// các thiết lập dùng chung cho mọi máy của phòng (đồng bộ qua bảng CaiDat)
+const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
+const THEMES = [['#2e7d32', 'Xanh lá'], ['#0f766e', 'Xanh ngọc'], ['#1d4ed8', 'Xanh dương'], ['#6d28d9', 'Tím'], ['#be185d', 'Hồng'], ['#c2410c', 'Cam đất'], ['#7c5a3a', 'Nâu trầm'], ['#334155', 'Xám than']];
+function hexMix(hex, to, t) { const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16); const c = [16, 8, 0].map(sh => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); }
+function applyBrand() {
+  const b = S.settings.find(r => r.id === 'brand' && !r.deleted);
+  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'hkdName' || k === 'slogan') && b[k] === '') CFG[k] = ''; });
+  const c = /^#[0-9a-f]{6}$/i.test(CFG.color || '') ? CFG.color : '#2e7d32';
+  const R = document.documentElement.style;
+  R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55));
+  R.setProperty('--priD', hexMix(c, '#000000', .25)); R.setProperty('--priL', hexMix(c, '#ffffff', .25));
+  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = c;
+}
 const EXP_CATS = ['Lương HLV', 'Mặt bằng', 'Điện nước, internet', 'Dụng cụ, thiết bị', 'Quảng cáo', 'Khác'];
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const BANKS = [['970436', 'Vietcombank'], ['970415', 'VietinBank'], ['970418', 'BIDV'], ['970405', 'Agribank'], ['970407', 'Techcombank'], ['970422', 'MB Bank'], ['970416', 'ACB'], ['970432', 'VPBank'], ['970403', 'Sacombank'], ['970423', 'TPBank'], ['970441', 'VIB'], ['970443', 'SHB'], ['970437', 'HDBank'], ['970448', 'OCB'], ['970426', 'MSB'], ['970440', 'SeABank'], ['970431', 'Eximbank'], ['970449', 'LPBank'], ['970428', 'Nam A Bank'], ['970409', 'Bac A Bank'], ['970425', 'ABBANK'], ['970412', 'PVcomBank'], ['970452', 'KienlongBank']];
@@ -39,7 +53,7 @@ const IDB = {
   db: null,
   open() {
     return new Promise((res, rej) => {
-      const r = indexedDB.open('yoga-app', 1);
+      const r = indexedDB.open('yoga-app', 2);
       r.onupgradeneeded = () => { const d = r.result;[...TABLES, 'photos', 'meta'].forEach(t => { if (!d.objectStoreNames.contains(t)) d.createObjectStore(t, { keyPath: 'id' }); }); };
       r.onsuccess = () => { this.db = r.result; res(); };
       r.onerror = () => rej(r.error);
@@ -271,7 +285,7 @@ async function syncNow(manual) {
       }
     }
     META.lastSync = j.serverTime; await IDB.put('meta', META);
-    IX = null; setSync('ok');
+    IX = null; applyBrand(); setSync('ok');
     if (changed || manual) render();
     if (manual) toast('Đã đồng bộ với Google Sheets');
   } catch (e) {
@@ -289,7 +303,19 @@ const ICONS = {
   members: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.5"/></svg>',
   money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="13" rx="2"/><circle cx="12" cy="12.5" r="3"/><path d="M6 6V4h12v2"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 7.5V18a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-3"/><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v2.5"/><path d="M4 7.5h15a1 1 0 0 1 1 1V11"/><rect x="14" y="11" width="7" height="5" rx="1.5"/><circle cx="17" cy="13.5" r=".6" fill="currentColor"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3.5" y="13" width="4" height="7" rx="1"/><rect x="10" y="9" width="4" height="11" rx="1"/><rect x="16.5" y="4" width="4" height="16" rx="1"/></svg>',
+  calcheck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
+  bellfill: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a6 6 0 0 0-6 6v4.6L4.3 16.3A1 1 0 0 0 5.2 18h13.6a1 1 0 0 0 .9-1.7L18 13.6V9a6 6 0 0 0-6-6zm-2 16.5a2 2 0 0 0 4 0z"/></svg>',
+  sunrise: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M7 17a5 5 0 0 1 10 0M3 17h18M5 20h14M12 4v3M4.9 9.9l1.4 1.4M19.1 9.9l-1.4 1.4M2 13.5h2M20 13.5h2"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
 };
+const YOGI = '<svg viewBox="0 0 64 64" fill="currentColor"><circle cx="35" cy="11" r="5"/><path d="M33 18c-3 1-5 4-5 7l-1 13c0 2 1 3 3 3h2l-3 17a2.5 2.5 0 0 0 5 1l4-19c1-3-1-5-3-5h-1l1-9 9 8a2.5 2.5 0 0 0 3-4l-6-6 7-4c3-2 4-6 2-9l-3-3a2 2 0 0 0-3 3l2 2c1 1 0 2-1 2l-8 4c-1-1-2-1-3-1z"/></svg>';
+const LOTUS = '<svg viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M20 4c-3 4-3 10 0 15 3-5 3-11 0-15z"/><path d="M20 19c-4-2-8-6-9-11 5 0 8 4 9 11zM20 19c4-2 8-6 9-11-5 0-8 4-9 11z"/><path d="M20 19c-5 0-10-2-13-6 5-1 10 1 13 6zM20 19c5 0 10-2 13-6-5-1-10 1-13 6z"/><path d="M8 21h24"/></svg>';
+const brandLogo = cls => CFG.logo ? `<img class="${cls}" data-ph="${esc(CFG.logo)}" alt="">` : `<div class="${cls} deflogo">${YOGI}</div>`;
+const classIcon = st => { const h = +String(st || '0').slice(0, 2); return h < 9 ? ICONS.sunrise : h >= 19 ? ICONS.moon : ICONS.sun; };
 function renderTabs() {
   const due = remindList().length;
   const tabs = [['home', 'Hôm nay'], ['classes', 'Ca tập'], ['members', 'Học viên'], ['money', 'Thu chi'], ['more', 'Thêm']];
@@ -305,7 +331,7 @@ function render() {
 }
 function go(v, a) { stack = []; view = v; arg = a; render(); window.scrollTo(0, 0); }
 function push(v, a) { stack.push([view, arg, window.scrollY]); view = v; arg = a; render(); window.scrollTo(0, 0); }
-function back() { const p = stack.pop(); if (!p) return go('home'); view = p[0]; arg = p[1]; render(); window.scrollTo(0, p[2] || 0); }
+function back() { if (pendingColor) { pendingColor = null; applyBrand(); } pendingLogo = undefined; const p = stack.pop(); if (!p) return go('home'); view = p[0]; arg = p[1]; render(); window.scrollTo(0, p[2] || 0); }
 
 let sheetSubmit = null;
 function openSheet(html, onSubmit) {
@@ -351,19 +377,38 @@ VIEWS.home = () => {
   } else if (syncState === 'err') {
     banner = `<div class="banner bad">Đồng bộ lỗi: ${esc(syncMsg)}. Dữ liệu vẫn an toàn trên máy, app sẽ thử lại.</div>`;
   }
-  return topBar(CFG.studio || 'Phòng tập Yoga') + `<main>
-  <div class="note" style="margin-top:0">${WD[new Date().getDay()] === 'CN' ? 'Chủ nhật' : 'Thứ ' + (new Date().getDay() + 1)}, ${fd(t)}</div>
+  const dayTxt = (new Date().getDay() === 0 ? 'Chủ nhật' : 'Thứ ' + (new Date().getDay() + 1)) + ', ' + fd(t);
+  const stat = (ic, label, val, extra) => `<div class="stat2 ${extra || ''}"><div class="sh"><div class="ico">${ic}</div><small>${label}</small></div><b>${val}</b></div>`;
+  return `<header class="hero">
+    <div class="hero-top">${syncPill()}<button class="bell" onclick="document.getElementById('remind').scrollIntoView({behavior:'smooth'})" aria-label="Cần nhắc học phí">${ICONS.bell}${rl.length ? '<i></i>' : ''}</button></div>
+    <div class="hero-row">${brandLogo('hlogo')}<div class="hdiv"></div>
+      <div class="htxt"><h1>${esc(CFG.studio || 'Phòng tập Yoga')}</h1>${CFG.slogan ? `<p>${esc(CFG.slogan)}</p>` : ''}<div class="lotus"><span></span>${LOTUS}<span></span></div></div></div>
+    <svg class="wave" viewBox="0 0 400 60" preserveAspectRatio="none"><path d="M0 34 C 90 0 170 6 250 26 S 360 52 400 18 V60 H0z" fill="var(--priL)" opacity=".55"/><path d="M0 44 C 110 14 190 22 270 38 S 370 58 400 34 V60 H0z" fill="var(--bg)"/></svg>
+  </header>
+  <main class="homemain">
+  <div class="today">${dayTxt}</div>
   ${banner}
   <div class="stats">
-    <div class="stat"><small>Học viên đang tập</small><b>${actives}</b></div>
-    <div class="stat"><small>Cần nhắc học phí</small><b style="color:${rl.length ? 'var(--bad)' : 'inherit'}">${rl.length}</b></div>
-    <div class="stat"><small>Thu tháng ${+t.slice(5, 7)}</small><b>${money(rev)}</b></div>
-    <div class="stat"><small>Lãi tạm tính tháng</small><b>${money(rev - exp)}</b></div>
+    ${stat(ICONS.members, 'Học viên đang tập', actives)}
+    ${stat(ICONS.calcheck, 'Cần nhắc học phí', rl.length, 'warm' + (rl.length ? ' hot' : ''))}
+    ${stat(ICONS.wallet, 'Thu tháng ' + (+t.slice(5, 7)), money(rev))}
+    ${stat(ICONS.chart, 'Lãi tạm tính tháng', money(rev - exp))}
   </div>
-  <div class="sec">Cần nhắc học phí</div>
-  ${rl.length ? '<div class="list">' + rl.map(({ m, s }) => `<div class="item">${avatar(m)}<div class="t" onclick="App.push('member','${m.id}')"><b>${esc(m.name)}</b><small>${statusText(s)}</small></div><button class="btn sm ghost" onclick="App.reminder('${m.id}')">Phiếu nhắc</button></div>`).join('') + '</div>' : '<div class="list"><div class="empty">Không có ai cần nhắc 🎉</div></div>'}
-  <div class="sec">Ca hôm nay <button onclick="App.go('classes')">Điểm danh ›</button></div>
-  <div class="list">${cls.length ? cls.map(c => { const n = att.filter(a => a.classId === c.id).length; return `<div class="item" onclick="App.attend('${c.id}','${t}')"><div class="t"><b>${esc(c.start)}–${esc(c.end)} · ${esc(c.name)}</b><small>${esc(c.teacher || '')}</small></div><span class="tag ${n ? '' : 'gray'}">${n} có mặt</span></div>`; }).join('') : '<div class="empty">Hôm nay không có ca nào</div>'}</div>
+  <div class="sec2" id="remind"><span class="si">${ICONS.bellfill}</span>Cần nhắc học phí</div>
+  ${rl.length ? '<div class="list">' + rl.map(({ m, s }) => `<div class="item">${avatar(m)}<div class="t" onclick="App.push('member','${m.id}')"><b>${esc(m.name)}</b><small>${statusText(s)}</small></div><button class="btn sm ghost" onclick="App.reminder('${m.id}')">Phiếu nhắc</button></div>`).join('') + '</div>'
+      : `<div class="emptycard"><svg class="leaf l" viewBox="0 0 60 40"><path d="M2 38C10 14 30 4 58 6 50 28 30 40 2 38z" fill="currentColor"/></svg><svg class="leaf r" viewBox="0 0 60 40"><path d="M58 38C50 14 30 4 2 6c8 22 28 34 56 32z" fill="currentColor"/></svg>
+         <svg class="doc" viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="14" y="6" width="28" height="36" rx="4" fill="var(--card)"/><path d="M20 15h16M20 22h16M20 29h10"/><circle cx="42" cy="40" r="9" fill="currentColor" stroke="none" opacity=".75"/><path d="M38 40l3 3 5-6" stroke="#fff"/><path d="M6 20l4 2M8 30l4-1M50 8l2-4M54 14l4-1" stroke-linecap="round"/></svg>
+         <div>Không có ai cần nhắc 🎉</div></div>`}
+  <div class="card classcard">
+    <div class="cc-head"><span class="si">${ICONS.classes}</span><b>Ca hôm nay</b><button onclick="App.go('classes')">Điểm danh ›</button></div>
+    <div class="list inner">${cls.length ? cls.map(c => { const n = att.filter(a => a.classId === c.id).length; return `<div class="item" onclick="App.attend('${c.id}','${t}')"><span class="cico">${classIcon(c.start)}</span><div class="t"><b>${esc(c.start)} – ${esc(c.end)} · ${esc(c.name)}</b>${c.teacher ? `<small>${esc(c.teacher)}</small>` : ''}</div><span class="tag ${n ? '' : 'gray'}">${n} có mặt</span></div>`; }).join('') : '<div class="empty">Hôm nay không có ca nào</div>'}</div>
+  </div>
+  <div class="quick">
+    <button onclick="App.go('members')">${ICONS.members}<span>Học viên</span></button>
+    <button onclick="App.go('classes')">${ICONS.classes}<span>Ca tập</span></button>
+    <button onclick="App.go('money')">${ICONS.wallet}<span>Thu chi</span></button>
+    <button onclick="App.go('more');App.push('report')">${ICONS.chart}<span>Báo cáo</span></button>
+  </div>
   </main>`;
 };
 
@@ -687,8 +732,21 @@ function planForm(id) {
 }
 
 VIEWS.settings = () => topBar('Thông tin phòng tập', 1) + `<main>
+  <div class="sec" style="margin-top:6px">Thương hiệu (hiện trên trang chủ & phiếu nhắc)</div>
   <div class="card">
-  <label class="f" style="margin-top:0"><span>Tên hộ kinh doanh / phòng tập</span><input id="s_studio" value="${esc(CFG.studio)}"></label>
+  <div style="display:flex;gap:14px;align-items:center">
+    <div onclick="App.pickLogo()" id="s_logo">${brandLogo('slogo')}</div>
+    <div style="flex:1"><button class="btn sm line" onclick="App.pickLogo()">Chọn logo</button>${CFG.logo ? ' <button class="btn sm red" onclick="App.clearLogo()">Bỏ logo</button>' : ''}<div class="note" style="margin:6px 0 0">Ảnh vuông, nền trong hoặc trắng là đẹp nhất.</div></div>
+  </div>
+  <label class="f"><span>Tên phòng tập</span><input id="s_studio" value="${esc(CFG.studio)}"></label>
+  <label class="f"><span>Slogan</span><input id="s_slogan" value="${esc(CFG.slogan)}" placeholder="VD: Sức khoẻ - Tâm an - Trí tuệ minh"></label>
+  <label class="f"><span>Màu chủ đạo</span></label>
+  <div class="swatches">${THEMES.map(([c, n]) => `<button class="sw ${String(CFG.color).toLowerCase() === c ? 'on' : ''}" style="background:${c}" title="${n}" onclick="App.previewColor('${c}',this)"><span>${n}</span></button>`).join('')}
+    <label class="sw custom ${THEMES.some(t => t[0] === String(CFG.color).toLowerCase()) ? '' : 'on'}" style="background:${esc(CFG.color)}"><input type="color" id="s_color" value="${esc(CFG.color)}" oninput="App.previewColor(this.value,this.parentNode)"><span>Tuỳ chọn</span></label></div>
+  </div>
+  <div class="sec">Thông tin hộ kinh doanh (in trên sổ thuế)</div>
+  <div class="card">
+  <label class="f" style="margin-top:0"><span>Tên hộ kinh doanh trên sổ thuế (để trống = tên phòng tập)</span><input id="s_hkd" value="${esc(CFG.hkdName || '')}"></label>
   <label class="f"><span>Người đại diện (ký sổ)</span><input id="s_owner" value="${esc(CFG.owner)}"></label>
   <label class="f"><span>Mã số thuế</span><input id="s_mst" inputmode="numeric" value="${esc(CFG.mst)}"></label>
   <label class="f"><span>Địa chỉ</span><input id="s_addr" value="${esc(CFG.address)}"></label>
@@ -702,10 +760,25 @@ VIEWS.settings = () => topBar('Thông tin phòng tập', 1) + `<main>
   <div class="sec">Nhắc học phí</div>
   <div class="card"><div class="row"><label class="f" style="margin-top:0"><span>Nhắc trước (ngày)</span><input id="s_rd" inputmode="numeric" value="${num(CFG.remindDays)}"></label><label class="f" style="margin-top:0"><span>Khi còn (buổi)</span><input id="s_rs" inputmode="numeric" value="${num(CFG.remindSessions)}"></label></div>
   <label class="f"><span>Lời nhắn cuối phiếu</span><input id="s_msg" value="${esc(CFG.msg)}"></label></div>
+  <div class="note">Các thông tin này dùng chung cho mọi máy của phòng tập.</div>
   <div class="btns"><button class="btn" onclick="App.saveSettings()">Lưu thông tin</button></div></main>`;
+let pendingColor = null, pendingLogo = undefined;
+function previewColor(c, el) {
+  pendingColor = c; document.querySelectorAll('.sw').forEach(x => x.classList.remove('on')); if (el) el.classList.add('on');
+  const R = document.documentElement.style; R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55)); R.setProperty('--priD', hexMix(c, '#000000', .25)); R.setProperty('--priL', hexMix(c, '#ffffff', .25));
+}
+async function pickLogo() { const d = await pickImage(400, 0.9, true); if (!d) return; pendingLogo = await savePhoto(d); $('#s_logo').innerHTML = `<img class="slogo" src="${d}">`; }
+function clearLogo() { pendingLogo = ''; $('#s_logo').innerHTML = `<div class="slogo deflogo">${YOGI}</div>`; }
 async function saveSettings() {
-  Object.assign(CFG, { studio: fv('s_studio'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg') });
-  await IDB.put('meta', CFG); toast('Đã lưu'); back();
+  if (pendingColor) CFG.color = pendingColor;
+  if (pendingLogo !== undefined) CFG.logo = pendingLogo;
+  pendingColor = null; pendingLogo = undefined;
+  Object.assign(CFG, { studio: fv('s_studio') || 'Phòng tập Yoga', slogan: fv('s_slogan'), hkdName: fv('s_hkd'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg') });
+  await IDB.put('meta', CFG);
+  const b = { ...(byId('settings', 'brand') || {}), id: 'brand', deleted: 0 };
+  SHARED_KEYS.forEach(k => b[k] = CFG[k] ?? ''); b.hkdName = CFG.hkdName || '';
+  await save('settings', b);
+  applyBrand(); toast('Đã lưu'); back();
 }
 
 VIEWS.sync = () => topBar('Đồng bộ Google', 1) + `<main>
@@ -781,7 +854,7 @@ function exportExcel() {
   const now = new Date();
   // ---- Sheet S1a-HKD
   const A = [];
-  A.push([cell('HỘ, CÁ NHÂN KINH DOANH: ' + (CFG.studio || ''), { font: { bold: true } }), cell(''), cell('Mẫu số S1a-HKD', { font: { bold: true }, al: { horizontal: 'center' } })]);
+  A.push([cell('HỘ, CÁ NHÂN KINH DOANH: ' + (CFG.hkdName || CFG.studio || ''), { font: { bold: true } }), cell(''), cell('Mẫu số S1a-HKD', { font: { bold: true }, al: { horizontal: 'center' } })]);
   A.push([cell('Địa chỉ: ' + (CFG.address || '')), cell(''), cell('(Kèm theo Thông tư số 152/2025/TT-BTC ngày 31 tháng 12 năm 2025 của Bộ trưởng Bộ Tài chính)', { font: { italic: true, sz: 10 }, al: { horizontal: 'center' } })]);
   A.push([cell('Mã số thuế: ' + (CFG.mst || '')), cell(''), cell('')]);
   A.push([cell(''), cell(''), cell('')]);
@@ -884,11 +957,13 @@ async function makeReminder(memberId) {
   const hasQR = CFG.bankBin && CFG.bankAcc && window.qrcode;
   c.width = W; c.height = 1500 + (hasQR ? 0 : -380);
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height);
-  x.fillStyle = '#3f7a5c'; x.fillRect(0, 0, W, 150);
+  const PC = CFG.color || '#2e7d32'; x.fillStyle = PC; x.fillRect(0, 0, W, 150);
+  const logoData = CFG.logo ? await loadPhoto(CFG.logo) : null;
+  if (logoData) { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = logoData; }); if (im) { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P - 2, 23, 104, 104); x.restore(); } }
   const font = (w, sz) => w + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, sans-serif';
   x.fillStyle = '#fff'; x.textAlign = 'center';
   x.font = font('700', 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
-  x.font = font('400', 24); x.fillText([CFG.address, CFG.phone].filter(Boolean).join(' · ').slice(0, 70), W / 2, 112);
+  x.font = font('italic 400', 24); x.fillText((CFG.slogan || [CFG.address, CFG.phone].filter(Boolean).join(' · ')).slice(0, 60), W / 2, 112);
   let y = 225; x.fillStyle = '#1f2a24'; x.font = font('800', 44); x.fillText('PHIẾU NHẮC HỌC PHÍ', W / 2, y);
   x.font = font('400', 24); x.fillStyle = '#6b766f'; x.fillText('Ngày ' + fd(today()), W / 2, y + 40);
   y += 100; x.textAlign = 'left';
@@ -904,9 +979,9 @@ async function makeReminder(memberId) {
   line('Gói gia hạn', planName);
   line('Học phí', money(fee));
   if (debt) line('Nợ cũ', money(debt), 0, '#c0392b');
-  x.fillStyle = '#e5efe8'; x.fillRect(P - 10, y - 46, W - 2 * P + 20, 76);
+  x.fillStyle = hexMix(PC, '#ffffff', .86); x.fillRect(P - 10, y - 46, W - 2 * P + 20, 76);
   x.font = font('700', 34); x.fillStyle = '#1f2a24'; x.fillText('TỔNG CẦN ĐÓNG', P + 10, y + 4);
-  x.textAlign = 'right'; x.fillStyle = '#3f7a5c'; x.font = font('800', 40); x.fillText(money(total), W - P - 10, y + 6); x.textAlign = 'left';
+  x.textAlign = 'right'; x.fillStyle = PC; x.font = font('800', 40); x.fillText(money(total), W - P - 10, y + 6); x.textAlign = 'left';
   y += 80;
   x.font = font('400', 28); x.fillStyle = '#1f2a24'; x.fillText('Vui lòng hoàn tất trước ngày ' + fd(due), P, y); y += 50;
   if (hasQR) {
@@ -921,7 +996,7 @@ async function makeReminder(memberId) {
     y = Math.max(qy + size, ty - 20) + 40;
     x.font = font('400', 22); x.fillStyle = '#6b766f'; x.fillText('Quét mã bằng app ngân hàng – số tiền và nội dung đã điền sẵn', P, y); y += 30;
   }
-  y += 30; x.textAlign = 'center'; x.font = font('italic 400', 26); x.fillStyle = '#3f7a5c'; x.fillText(CFG.msg || '', W / 2, y);
+  y += 30; x.textAlign = 'center'; x.font = font('italic 400', 26); x.fillStyle = PC; x.fillText(CFG.msg || '', W / 2, y);
   // cắt chiều cao thừa
   const h = y + 50, c2 = document.createElement('canvas'); c2.width = W; c2.height = h; c2.getContext('2d').drawImage(c, 0, 0);
   const url = c2.toDataURL('image/png');
@@ -975,7 +1050,7 @@ async function hashPin(pin, salt) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
-function lockScreen(html) { const l = $('#lock'); l.innerHTML = '<div class="box"><img class="logo" src="icon-192.png" alt="">' + html + '</div>'; l.classList.add('show'); const i = l.querySelector('input'); if (i) setTimeout(() => i.focus(), 150); }
+function lockScreen(html) { const l = $('#lock'); l.innerHTML = '<div class="box">' + (CFG.logo ? brandLogo('logo round') : '<img class="logo" src="icon-192.png" alt="">') + html + '</div>'; hydrate(); l.classList.add('show'); const i = l.querySelector('input'); if (i) setTimeout(() => i.focus(), 150); }
 function hideLock() { $('#lock').classList.remove('show'); $('#lock').innerHTML = ''; }
 const isLocked = () => $('#lock').classList.contains('show');
 
@@ -1111,6 +1186,7 @@ async function init() {
     if (!isLocked()) { IX = null; render(); syncNow(); }
   });
   setInterval(() => syncNow(), 5 * 60 * 1000);
+  applyBrand();
   if (META.setupDone === undefined) META.setupDone = (!fresh && (CFG.scriptUrl || S.members.length)) ? 1 : 0;
   render();
   if (!META.setupDone) showLogin();
@@ -1121,6 +1197,7 @@ async function init() {
 }
 
 window.App = {
+  previewColor, pickLogo, clearLogo,
   doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
   go, push, back, render, closeSheet, submitSheet, fmtMoney, syncNow, delRec,
   classForm, attend, toggleAtt, addToAttend, filterPick, memberForm, formAvatar, changeAvatar, quickAttend, delAtt,
