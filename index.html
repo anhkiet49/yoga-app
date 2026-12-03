@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Yoga">
 <meta name="theme-color" content="#f6f4ef">
+<link rel="stylesheet" href="fonts.css">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -121,7 +122,7 @@ a{color:var(--pri)}
 #lock.show{display:block}
 #lock .box{max-width:380px;margin:0 auto;text-align:center}
 #lock .logo{width:76px;height:76px;border-radius:20px;margin:10px auto 14px;display:block}
-#lock h1{font-size:22px;margin:0 0 4px}
+#lock h1{font-family:var(--fN,inherit);font-weight:var(--fNW,700);font-size:calc(22px * var(--fNS,1));margin:0 0 4px}
 #lock p{color:var(--mute);font-size:14px;margin:0 0 18px}
 #lock label.f{text-align:left}
 #lock .pin{font-size:28px;letter-spacing:12px;text-align:center;font-weight:700;padding:12px}
@@ -146,8 +147,10 @@ a{color:var(--pri)}
 .deflogo svg{width:62%;height:62%}
 .hdiv{width:1.5px;align-self:stretch;margin:10px 0;background:rgba(255,255,255,.55)}
 .htxt{flex:1;min-width:0}
-.htxt h1{margin:0;font-size:26px;line-height:1.15;font-weight:800;letter-spacing:.2px}
-.htxt p{margin:5px 0 0;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:15px;color:#f6e7a8}
+.htxt h1{margin:0;font-family:var(--fN,inherit);font-size:calc(26px * var(--fNS,1));line-height:1.2;font-weight:var(--fNW,800);letter-spacing:.2px}
+.htxt p{margin:5px 0 0;font-family:var(--fS,Georgia,"Times New Roman",serif);font-style:var(--fSst,italic);font-size:calc(15px * var(--fSS,1));color:#f6e7a8}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row2 select{width:100%}
+.fprev{margin:10px 0 4px;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,var(--pri),var(--priD));color:#fff;text-align:center}.fprev #fp_n{line-height:1.25}.fprev #fp_s{color:#f6e7a8;margin-top:4px}
 .lotus{display:flex;align-items:center;gap:6px;margin-top:8px;color:rgba(255,255,255,.75)}
 .lotus span{flex:1;height:1px;background:rgba(255,255,255,.45)}
 .lotus svg{width:30px;height:18px}

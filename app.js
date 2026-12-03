@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.5.5';
+const APP_VERSION = '1.6.0';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -12,17 +12,37 @@ const DEF_CFG = {
   slogan: 'Sức khoẻ - Tâm an - Trí tuệ minh', color: '#2e7d32', logo: ''
 };
 // các thiết lập dùng chung cho mọi máy của phòng (đồng bộ qua bảng CaiDat)
-const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'logoRaw', 'logoShape', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
+const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'logoRaw', 'logoShape', 'fontName', 'fontSlogan', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
 const THEMES = [['#2e7d32', 'Xanh lá'], ['#0f766e', 'Xanh ngọc'], ['#1d4ed8', 'Xanh dương'], ['#6d28d9', 'Tím'], ['#be185d', 'Hồng'], ['#c2410c', 'Cam đất'], ['#7c5a3a', 'Nâu trầm'], ['#334155', 'Xám than']];
 function hexMix(hex, to, t) { const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16); const c = [16, 8, 0].map(sh => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); }
 function applyBrand() {
   const b = S.settings.find(r => r.id === 'brand' && !r.deleted);
-  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'logoRaw' || k === 'hkdName' || k === 'slogan') && b[k] === '') CFG[k] = ''; });
+  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'logoRaw' || k === 'hkdName' || k === 'slogan' || k === 'fontName' || k === 'fontSlogan') && b[k] === '') CFG[k] = ''; });
   const c = /^#[0-9a-f]{6}$/i.test(CFG.color || '') ? CFG.color : '#2e7d32';
   const R = document.documentElement.style;
   R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55));
   R.setProperty('--priD', hexMix(c, '#000000', .25)); R.setProperty('--priL', hexMix(c, '#ffffff', .25));
   const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = c;
+  const fn = fontOf(CFG.fontName), fs = fontOf(CFG.fontSlogan);
+  if (fn) { R.setProperty('--fN', fn[2]); R.setProperty('--fNW', fn[3]); R.setProperty('--fNS', fn[4]); } else ['--fN', '--fNW', '--fNS'].forEach(v => R.removeProperty(v));
+  if (fs) { R.setProperty('--fS', fs[2]); R.setProperty('--fSst', 'normal'); R.setProperty('--fSS', fs[4]); } else ['--fS', '--fSst', '--fSS'].forEach(v => R.removeProperty(v));
+}
+// Font cho tên phòng tập & slogan (đã kèm trong app, có dấu tiếng Việt, chạy offline): [mã, tên, font-family, độ đậm cho tên, hệ số cỡ chữ]
+const FONTS = [['bvp', 'Be Vietnam Pro', "'Be Vietnam Pro'", 700, 1], ['mont', 'Montserrat', "'Montserrat'", 700, 1], ['nun', 'Nunito', "'Nunito'", 700, 1], ['qs', 'Quicksand', "'Quicksand'", 700, 1],
+  ['pf', 'Playfair Display', "'Playfair Display'", 700, 1], ['lora', 'Lora', "'Lora'", 700, 1], ['dance', 'Dancing Script', "'Dancing Script'", 700, 1.12],
+  ['pac', 'Pacifico', "'Pacifico'", 400, 1], ['lob', 'Lobster', "'Lobster'", 400, 1.05], ['gv', 'Great Vibes', "'Great Vibes'", 400, 1.3]];
+const fontOf = k => FONTS.find(f => f[0] === k) || null;
+// kiểu chữ dùng cho xem trước / phiếu nhắc
+function fontCss(k, isName, px) {
+  const f = fontOf(k);
+  if (!f) return isName ? `800 ${px}px -apple-system, "Segoe UI", Roboto, sans-serif` : `italic 400 ${px}px Georgia, "Times New Roman", serif`;
+  return `${isName ? f[3] : 400} ${Math.round(px * f[4])}px ${f[2]}, sans-serif`;
+}
+const fontOpts = cur => `<option value="">Mặc định</option>` + FONTS.map(f => `<option value="${f[0]}" ${cur === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('');
+function fontPreview() {
+  const n = $('#fp_n'), p = $('#fp_s'); if (!n) return;
+  n.textContent = fv('s_studio') || 'Phòng tập Yoga'; p.textContent = fv('s_slogan') || 'Slogan của phòng tập';
+  n.style.font = fontCss(fv('s_fname'), 1, 24); p.style.font = fontCss(fv('s_fslo'), 0, 15);
 }
 const EXP_CATS = ['Lương HLV', 'Mặt bằng', 'Điện nước, internet', 'Dụng cụ, thiết bị', 'Quảng cáo', 'Khác'];
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -1025,8 +1045,11 @@ VIEWS.settings = () => topBar('Thông tin phòng tập', 1) + `<main>
     <div style="flex:1"><button class="btn sm line" onclick="App.pickLogo()">Chọn logo</button>${CFG.logo ? ' <button class="btn sm red" onclick="App.clearLogo()">Bỏ logo</button>' : ''}<div class="note" style="margin:6px 0 0">Nên dùng ảnh PNG nền trong suốt – logo giữ nguyên bố cục như file gốc.</div></div>
   </div>
   <label class="f"><span>Khung logo</span></label><div class="seg" id="s_shape">${[['circle', 'Tròn, nền trắng'], ['free', 'Theo hình (PNG)']].map(([k, l]) => `<button type="button" class="${(CFG.logoShape || 'circle') === k ? 'on' : ''}" data-v="${k}" onclick="App.segPick(this);App.logoPreview()">${l}</button>`).join('')}</div>
-  <label class="f"><span>Tên phòng tập</span><input id="s_studio" value="${esc(CFG.studio)}"></label>
-  <label class="f"><span>Slogan</span><input id="s_slogan" value="${esc(CFG.slogan)}" placeholder="VD: Sức khoẻ - Tâm an - Trí tuệ minh"></label>
+  <label class="f"><span>Tên phòng tập</span><input id="s_studio" value="${esc(CFG.studio)}" oninput="App.fontPreview()"></label>
+  <label class="f"><span>Slogan</span><input id="s_slogan" value="${esc(CFG.slogan)}" placeholder="VD: Sức khoẻ - Tâm an - Trí tuệ minh" oninput="App.fontPreview()"></label>
+  <div class="row2"><label class="f"><span>Font tên phòng tập</span><select id="s_fname" onchange="App.fontPreview()">${fontOpts(CFG.fontName)}</select></label>
+  <label class="f"><span>Font slogan</span><select id="s_fslo" onchange="App.fontPreview()">${fontOpts(CFG.fontSlogan)}</select></label></div>
+  <div class="fprev"><div id="fp_n" style="font:${fontCss(CFG.fontName, 1, 24)}">${esc(CFG.studio || 'Phòng tập Yoga')}</div><div id="fp_s" style="font:${fontCss(CFG.fontSlogan, 0, 15)}">${esc(CFG.slogan || 'Slogan của phòng tập')}</div></div>
   <label class="f"><span>Màu chủ đạo</span></label>
   <div class="swatches">${THEMES.map(([c, n]) => `<button class="sw ${String(CFG.color).toLowerCase() === c ? 'on' : ''}" style="background:${c}" title="${n}" onclick="App.previewColor('${c}',this)"><span>${n}</span></button>`).join('')}
     <label class="sw custom ${THEMES.some(t => t[0] === String(CFG.color).toLowerCase()) ? '' : 'on'}" style="background:${esc(CFG.color)}"><input type="color" id="s_color" value="${esc(CFG.color)}" oninput="App.previewColor(this.value,this.parentNode)"><span>Tuỳ chọn</span></label></div>
@@ -1074,7 +1097,7 @@ async function saveSettings() {
   if (pendingLogo !== undefined) { CFG.logo = pendingLogo.circle; CFG.logoRaw = pendingLogo.raw; }
   CFG.logoShape = segVal('s_shape') || CFG.logoShape || 'circle';
   pendingColor = null; pendingLogo = undefined;
-  Object.assign(CFG, { studio: fv('s_studio') || 'Phòng tập Yoga', slogan: fv('s_slogan'), hkdName: fv('s_hkd'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg') });
+  Object.assign(CFG, { studio: fv('s_studio') || 'Phòng tập Yoga', slogan: fv('s_slogan'), fontName: fv('s_fname'), fontSlogan: fv('s_fslo'), hkdName: fv('s_hkd'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg') });
   await IDB.put('meta', CFG);
   const b = { ...(byId('settings', 'brand') || {}), id: 'brand', deleted: 0 };
   SHARED_KEYS.forEach(k => b[k] = CFG[k] ?? ''); b.hkdName = CFG.hkdName || '';
@@ -1249,6 +1272,7 @@ function reminder(memberId) {
   <div id="n_out"></div>`);
 }
 async function makeReminder(memberId) {
+  try { await Promise.race([Promise.all([fontCss(CFG.fontName, 1, 40), fontCss(CFG.fontSlogan, 0, 24)].map(f => document.fonts.load(f, (CFG.studio || '') + (CFG.slogan || '') + 'ĐƯỜăâêôơư'))), new Promise(r => setTimeout(r, 2500))]); } catch (e) { }
   const m = byId('members', memberId), s = memberState(m);
   const lc = lastCard(memberId), cls = memberClass(m, lc && lc.classId);
   const nrule = lc && lc.unit ? { ...planRule(lc), bonusMonths: 0, bonusDays: 0, qty: lc.unit === 'month' && num(lc.bonusMonths) ? 1 : planRule(lc).qty } : classRule(cls);
@@ -1268,8 +1292,8 @@ async function makeReminder(memberId) {
     else { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P + 50 - 48, 75 - 48, 96, 96); x.restore(); } } }
   const font = (w, sz) => w + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, sans-serif';
   x.fillStyle = '#fff'; x.textAlign = 'center';
-  x.font = font('700', 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
-  x.font = font('italic 400', 24); x.fillText((CFG.slogan || [CFG.address, CFG.phone].filter(Boolean).join(' · ')).slice(0, 60), W / 2, 112);
+  x.font = fontCss(CFG.fontName, 1, 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
+  x.font = CFG.slogan ? fontCss(CFG.fontSlogan, 0, 24) : font('italic 400', 24); x.fillText((CFG.slogan || [CFG.address, CFG.phone].filter(Boolean).join(' · ')).slice(0, 60), W / 2, 112);
   let y = 225; x.fillStyle = '#1f2a24'; x.font = font('800', 44); x.fillText('PHIẾU NHẮC HỌC PHÍ', W / 2, y);
   x.font = font('400', 24); x.fillStyle = '#6b766f'; x.fillText('Ngày ' + fd(today()), W / 2, y + 40);
   y += 100; x.textAlign = 'left';
@@ -1509,7 +1533,7 @@ async function init() {
 }
 
 window.App = {
-  previewColor, pickLogo, clearLogo, logoPreview,
+  previewColor, pickLogo, clearLogo, logoPreview, fontPreview,
   cardClass, segPick, classCycle,
   offForm, offCalc, freezeForm, freezeCalc, endFreeze, planUnit,
   doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
