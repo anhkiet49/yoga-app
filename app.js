@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.3';
+const APP_VERSION = '1.7.4';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -574,7 +574,7 @@ VIEWS.classes = () => {
   <div class="list">${cls.length ? cls.map(c => { const reg = live('members').filter(m => (m.classIds || []).includes(c.id) && !isOff(m)).length; const n = att.filter(a => a.classId === c.id).length; return `<div class="item" onclick="App.attend('${c.id}','${d}')"><div class="t"><b>${esc(c.start)}–${esc(c.end)} · ${esc(c.name)}</b><small>${esc(c.teacher || 'Chưa ghi HLV')} · ${reg} học viên đăng ký</small></div><span class="tag ${n ? '' : 'gray'}">${n} có mặt</span></div>`; }).join('') : '<div class="empty">Không có ca nào vào ngày này</div>'}</div>
   ${extra.length ? `<div class="sec">Buổi lẻ / ca kèm (${extra.length})</div><div class="list">${extra.map(a => { const m = byId('members', a.memberId); return `<div class="item">${avatar(m)}<div class="t"><b>${esc(m ? m.name : '?')}</b><small>${esc(a.note || 'Buổi lẻ')}</small></div></div>`; }).join('')}</div>` : ''}
   <div class="sec">Danh sách ca <button onclick="App.classForm()">+ Thêm ca</button></div>
-  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span>${num(c.price) ? ` <span class="tag gray">${money(c.price)}</span>` : ''}</div></div><div style="text-align:center;flex:none"><b style="font-size:20px;color:var(--pri)">${regCount(c.id)}</b><small style="display:block;color:var(--mute);font-size:11px">${num(c.capacity) ? '/' + num(c.capacity) + ' ' : ''}học viên</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
+  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span>${num(c.price) ? ` <span class="tag gray">${money(c.price)}</span>` : ''}</div></div><div style="text-align:center;flex:none;padding:6px 10px;border-radius:12px;background:var(--pri2)" onclick="event.stopPropagation();App.push('roster','${c.id}')"><b style="font-size:20px;color:var(--pri)">${regCount(c.id)}</b><small style="display:block;color:var(--mute);font-size:11px">${num(c.capacity) ? '/' + num(c.capacity) + ' ' : ''}học viên</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
   </main>`;
 };
 function segPick(b) { b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
@@ -666,6 +666,17 @@ VIEWS.members = () => {
   <div class="chips">${chips.map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" onclick="App.memFilter('${k}')">${l} ${cnt[k]}</button>`).join('')}</div>
   <div class="list" id="memlist">${list.map(({ m, s }) => `<div class="item" onclick="App.push('member','${m.id}')">${avatar(m)}<div class="t"><b>${esc(m.name)}</b><small>${isOff(m) ? '<span class="tag gray">Đã nghỉ' + (m.quitDate ? ' từ ' + fd(m.quitDate) : '') + '</span>' + (s.debt > 0 ? ' <span class="tag bad">nợ ' + money(s.debt) + '</span>' : '') : statusText(s) + (quitting(m) ? ' <span class="tag gray">nghỉ từ ' + fd(m.quitDate) + '</span>' : '')}</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Không có học viên</div>'}</div>
   </main><button class="fab" onclick="App.memberForm()">+</button>`;
+};
+VIEWS.roster = cid => {
+  const c = byId('classes', cid); if (!c) return topBar('Ca tập', 1) + '<main><div class="empty">Không tìm thấy ca</div></main>';
+  const list = live('members').filter(m => !isOff(m) && (m.classIds || []).includes(cid)).map(m => ({ m, s: memberState(m) })).sort((a, b) => a.m.name.localeCompare(b.m.name, 'vi'));
+  const n = { ok: 0, soon: 0, due: 0, paused: 0 };
+  list.forEach(({ s }) => { if (s.st === 'ok') n.ok++; else if (s.st === 'soon') n.soon++; else if (s.st === 'paused') n.paused++; else n.due++; });
+  return topBar(c.name, 1) + `<main>
+  <div class="card"><b>${esc(c.start)}–${esc(c.end)}</b> · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}
+  <div style="margin-top:6px"><span class="tag">${list.length}${num(c.capacity) ? '/' + num(c.capacity) : ''} học viên</span> ${n.soon ? `<span class="tag warn">${n.soon} sắp hết kỳ</span> ` : ''}${n.due ? `<span class="tag bad">${n.due} chưa đóng kỳ mới</span> ` : ''}${n.paused ? `<span class="tag blue">${n.paused} bảo lưu</span>` : ''}</div></div>
+  <div class="list">${list.map(({ m, s }) => `<div class="item" onclick="App.push('member','${m.id}')">${avatar(m)}<div class="t"><b>${esc(m.name)}</b><small>${statusText(s)}${quitting(m) ? ' <span class="tag gray">nghỉ từ ' + fd(m.quitDate) + '</span>' : ''}</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có học viên đăng ký ca này</div>'}</div>
+  </main>`;
 };
 VIEWS.member = id => {
   const m = byId('members', id); if (!m) return topBar('Học viên', 1) + '<main><div class="empty">Không tìm thấy</div></main>';
