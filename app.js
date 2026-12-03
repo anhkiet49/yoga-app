@@ -1,8 +1,8 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
-const NUMF = ['updatedAt', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
+const NUMF = ['perWeek', 'weeks', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
 let CFG = {}, META = { id: 'meta', lastSync: 0, lastBackup: 0 };
 const DEF_CFG = {
@@ -120,6 +120,8 @@ async function removeRec(t, id) { const r = byId(t, id); if (r) { r.deleted = 1;
    Quy định: học phí tính theo thời gian, KHÔNG trừ buổi (vắng vẫn tính).
    Kiểu gói: month = tháng tròn · days = số ngày (4 tuần = 28) · sched = số buổi theo lịch ca đăng ký.
    Kỳ mới luôn nối tiếp kỳ cũ. Ngày phòng nghỉ / bù cho ca làm lùi ngày hết kỳ. */
+// tròn tháng: 15/1 -> 14/2; ngày 31 mà tháng đích ngắn hơn thì hết kỳ vào cuối tháng đó
+function monthEnd(start, n) { const t = addMonths(start, n); return pd(t).getDate() < pd(start).getDate() ? t : addDays(t, -1); }
 function planRule(p) {
   if (!p) return { unit: 'month', qty: 1, bonusMonths: 0, bonusDays: 0 };
   let unit = p.unit, qty = num(p.qty);
@@ -129,10 +131,10 @@ function planRule(p) {
     else if (num(p.sessions)) { unit = 'sched'; qty = num(p.sessions); }
     else { unit = 'month'; qty = 1; }
   }
-  return { unit, qty: qty || 1, bonusMonths: num(p.bonusMonths), bonusDays: num(p.bonusDays) };
+  return { unit, qty: qty || 1, bonusMonths: num(p.bonusMonths), bonusDays: num(p.bonusDays), perWeek: num(p.perWeek), weeks: num(p.weeks) };
 }
 function ruleText(r) {
-  let t = r.unit === 'month' ? r.qty + ' tháng tròn' : r.unit === 'days' ? (r.qty % 7 === 0 ? r.qty / 7 + ' tuần' : r.qty + ' ngày') : r.qty + ' buổi theo lịch ca';
+  let t = r.unit === 'days' && r.perWeek ? r.perWeek + ' buổi/tuần × ' + (r.weeks || Math.round(r.qty / 7)) + ' tuần (' + r.perWeek * (r.weeks || Math.round(r.qty / 7)) + ' buổi)' : r.unit === 'month' ? (r.qty === 1 ? 'Tròn tháng' : r.qty + ' tháng tròn') : r.unit === 'days' ? (r.qty % 7 === 0 ? r.qty / 7 + ' tuần' : r.qty + ' ngày') : r.qty + ' buổi theo lịch ca';
   if (r.bonusMonths || r.bonusDays) t += ' + tặng ' + [r.bonusMonths ? r.bonusMonths + ' tháng' : '', r.bonusDays ? r.bonusDays + ' ngày' : ''].filter(Boolean).join(' ');
   return t;
 }
@@ -166,9 +168,9 @@ function effCard(c, preview) {
   const r = c.unit ? planRule(c) : null;
   if (!r) end = c.end ? addDays(c.end, diffDays(c.start, start)) : start;       // thẻ cũ: giữ độ dài đã lưu
   else if (r.unit === 'sched') end = schedEnd(start, r.qty, m, X.offs, notes);
-  else end = r.unit === 'month' ? addDays(addMonths(start, r.qty), -1) : addDays(start, r.qty - 1);
+  else end = r.unit === 'month' ? monthEnd(start, r.qty) : addDays(start, r.qty - 1);
   if (r && (r.bonusMonths || r.bonusDays)) {
-    if (r.bonusMonths) end = addDays(addMonths(addDays(end, 1), r.bonusMonths), -1);
+    if (r.bonusMonths) end = monthEnd(addDays(end, 1), r.bonusMonths);
     end = addDays(end, r.bonusDays);
     note('Tặng thêm ' + [r.bonusMonths ? r.bonusMonths + ' tháng' : '', r.bonusDays ? r.bonusDays + ' ngày' : ''].filter(Boolean).join(' '));
   }
@@ -558,26 +560,32 @@ VIEWS.classes = () => {
   <div class="list">${cls.length ? cls.map(c => { const reg = live('members').filter(m => (m.classIds || []).includes(c.id) && num(m.active) !== 0).length; const n = att.filter(a => a.classId === c.id).length; return `<div class="item" onclick="App.attend('${c.id}','${d}')"><div class="t"><b>${esc(c.start)}–${esc(c.end)} · ${esc(c.name)}</b><small>${esc(c.teacher || 'Chưa ghi HLV')} · ${reg} học viên đăng ký</small></div><span class="tag ${n ? '' : 'gray'}">${n} có mặt</span></div>`; }).join('') : '<div class="empty">Không có ca nào vào ngày này</div>'}</div>
   ${extra.length ? `<div class="sec">Buổi lẻ / ca kèm (${extra.length})</div><div class="list">${extra.map(a => { const m = byId('members', a.memberId); return `<div class="item">${avatar(m)}<div class="t"><b>${esc(m ? m.name : '?')}</b><small>${esc(a.note || 'Buổi lẻ')}</small></div></div>`; }).join('')}</div>` : ''}
   <div class="sec">Danh sách ca <button onclick="App.classForm()">+ Thêm ca</button></div>
-  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}${byId('plans', c.planId) ? ' · ' + esc(byId('plans', c.planId).name) : ''}${num(c.groupPrice) ? ' · trọn ca ' + money(c.groupPrice) : ''}</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
+  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span></div></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
   </main>`;
 };
+function segPick(b) { b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
+function segVal(id) { const b = document.querySelector('#' + id + ' button.on'); return b ? b.dataset.v : ''; }
+function classCycle() { const w = segVal('c_cycle') === 'weeks'; $('#c_wrow').style.display = w ? '' : 'none'; $('#c_cnote').textContent = w ? 'VD 5 buổi/tuần × 4 tuần = kỳ 20 buổi; 3 buổi/tuần × 4 tuần = kỳ 12 buổi. Kỳ kéo dài đúng số tuần, cộng thêm ngày bù khi phòng nghỉ.' : 'Mỗi học viên có ngày vào khác nhau; kỳ tính từ ngày vào đến cùng ngày tháng sau.'; }
 function classForm(id) {
-  const c = byId('classes', id) || { name: '', start: '06:00', end: '07:00', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, planId: '', groupPrice: '' };
+  const c = byId('classes', id) || { name: '', start: '06:00', end: '07:00', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, kind: 'community', cycle: 'month', months: 1, perWeek: 5, weeks: 4 };
   const wds = (c.weekdays || []).map(Number);
   openSheet(`<h2>${id ? 'Sửa ca tập' : 'Thêm ca tập'}<button onclick="App.closeSheet()">Đóng</button></h2>
   <label class="f"><span>Tên ca</span><input id="c_name" value="${esc(c.name)}" placeholder="VD: Ca sáng, Lớp Kid"></label>
   <div class="row"><label class="f"><span>Bắt đầu</span><input id="c_start" type="time" value="${esc(c.start)}"></label><label class="f"><span>Kết thúc</span><input id="c_end" type="time" value="${esc(c.end)}"></label></div>
   <label class="f"><span>Các ngày trong tuần</span><div class="wk">${[1, 2, 3, 4, 5, 6, 0].map(w => `<label><input type="checkbox" name="c_wd" value="${w}" ${wds.includes(w) ? 'checked' : ''}><span>${WD[w]}</span></label>`).join('')}</div></label>
   <div class="row"><label class="f"><span>Huấn luyện viên</span><input id="c_teacher" value="${esc(c.teacher)}"></label><label class="f"><span>Sĩ số tối đa</span><input id="c_cap" inputmode="numeric" value="${esc(c.capacity)}"></label></div>
-  <label class="f"><span>Gói học phí mặc định của ca</span><select id="c_plan"><option value="">— Không —</option>${live('plans').map(p => `<option value="${p.id}" ${p.id === c.planId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-  <label class="f"><span>Học phí trọn ca – chia đều cho số học viên (ca kèm, để trống nếu tính theo từng người)</span>${moneyInput('c_group', c.groupPrice)}</label>
+  <label class="f"><span>Loại ca</span></label><div class="seg" id="c_kind">${Object.entries(KIND).map(([k, l]) => `<button type="button" class="${(c.kind || 'community') === k ? 'on' : ''}" onclick="App.segPick(this)" data-v="${k}">${l}</button>`).join('')}</div>
+  <label class="f"><span>Chu kỳ tính phí</span></label><div class="seg" id="c_cycle">${[['month', 'Tròn tháng'], ['weeks', 'Buổi/tuần × số tuần']].map(([k, l]) => `<button type="button" class="${(c.cycle || 'month') === k ? 'on' : ''}" onclick="App.segPick(this);App.classCycle()" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="row" id="c_wrow" style="${c.cycle === 'weeks' ? '' : 'display:none'}"><label class="f"><span>Số buổi / tuần</span><input id="c_pw" inputmode="numeric" value="${num(c.perWeek) || (c.weekdays || []).length || 5}"></label><label class="f"><span>Số tuần / kỳ</span><input id="c_wk" inputmode="numeric" value="${num(c.weeks) || 4}"></label></div>
+  <div class="note" id="c_cnote">${c.cycle === 'weeks' ? 'VD 5 buổi/tuần × 4 tuần = kỳ 20 buổi; 3 buổi/tuần × 4 tuần = kỳ 12 buổi. Kỳ kéo dài đúng số tuần, cộng thêm ngày bù khi phòng nghỉ.' : 'Mỗi học viên có ngày vào khác nhau; kỳ tính từ ngày vào đến cùng ngày tháng sau.'}</div>
+  <div class="note">Học phí nhập riêng cho từng học viên khi thu tiền.</div>
   <label class="f"><span>Trạng thái</span><select id="c_active"><option value="1">Đang hoạt động</option><option value="0" ${num(c.active) === 0 ? 'selected' : ''}>Ngưng</option></select></label>
   <div class="btns"><button class="btn" onclick="App.submitSheet()">Lưu</button></div>
   ${id ? `<div class="btns"><button class="btn red" onclick="App.delRec('classes','${id}','ca tập này')">Xoá ca</button></div>` : ''}`, async () => {
     const name = fv('c_name'); if (!name) throw new Error('Nhập tên ca');
     const wd = [...document.querySelectorAll('input[name=c_wd]:checked')].map(i => +i.value);
     if (!wd.length) throw new Error('Chọn ít nhất 1 ngày');
-    await save('classes', { ...c, name, start: fv('c_start'), end: fv('c_end'), weekdays: wd, teacher: fv('c_teacher'), capacity: num(fv('c_cap')) || '', active: +fv('c_active'), planId: fv('c_plan'), groupPrice: num(fv('c_group')) || '' });
+    await save('classes', { ...c, name, start: fv('c_start'), end: fv('c_end'), weekdays: wd, teacher: fv('c_teacher'), capacity: num(fv('c_cap')) || '', active: +fv('c_active'), kind: segVal('c_kind'), cycle: segVal('c_cycle'), months: 1, perWeek: num(fv('c_pw')) || wd.length, weeks: num(fv('c_wk')) || 4 });
     toast('Đã lưu ca tập');
   });
 }
@@ -721,70 +729,97 @@ async function quickAttend(memberId) {
 }
 async function delAtt(aid) { if (!confirm('Xoá lượt điểm danh này?')) return; await removeRec('attendance', aid); render(); }
 
-/* ----- Thẻ học (bán / gia hạn) ----- */
+/* ----- Thẻ học = 1 kỳ học phí, chu kỳ lấy theo ca ----- */
+const KIND = { community: 'Cộng đồng', private: 'Kèm', kid: 'Kid' };
+function classRule(c) { // chu kỳ mặc định của ca
+  if (!c) return { unit: 'month', qty: 1, perWeek: 0, weeks: 0, bonusMonths: 0, bonusDays: 0 };
+  const wd = (c.weekdays || []).length || 5;
+  if (c.cycle === 'weeks') { const w = num(c.weeks) || 4; return { unit: 'days', qty: w * 7, perWeek: num(c.perWeek) || wd, weeks: w, bonusMonths: 0, bonusDays: 0 }; }
+  return { unit: 'month', qty: num(c.months) || 1, perWeek: 0, weeks: 0, bonusMonths: 0, bonusDays: 0 };
+}
+function cycleText(c) { return c && c.cycle === 'weeks' ? (num(c.perWeek) || (c.weekdays || []).length) + ' buổi/tuần × ' + (num(c.weeks) || 4) + ' tuần' : 'Tròn tháng'; }
+function memberClass(m, prefer) { const ids = (m && m.classIds) || []; const id = prefer && ids.includes(prefer) ? prefer : ids[0]; const c = byId('classes', id); return c && !c.deleted ? c : null; }
+function lastPrice(memberId) { const l = lastCard(memberId); return l ? num(l.price) : 0; }
 function cardForm(memberId, cardId) {
   const m = byId('members', memberId);
-  const plans = live('plans');
   const s = memberState(m);
   let c = byId('cards', cardId);
   const isNew = !c;
   if (!c) {
     const last = lastCard(memberId);
-    const cp = classPlanFor(m);
-    const p = (s.cur && byId('plans', s.cur.planId)) || (cp && cp.plan) || plans[0] || { id: '', name: 'Thẻ', price: 0 };
-    const start = last ? addDays(effCard(last).end, 1) : (m.joinDate && m.joinDate <= today() ? today() : (m.joinDate || today()));
-    c = { memberId, planId: p.id, planName: p.name, ...planRule(p), start, prevId: last ? last.id : '', price: suggestPrice(m, p).price };
+    const cls = memberClass(m, last && last.classId);
+    const base = last && last.unit ? { unit: last.unit, qty: last.qty, perWeek: num(last.perWeek), weeks: num(last.weeks), bonusMonths: 0, bonusDays: 0 } : classRule(cls);
+    if (last && last.unit === 'month' && num(last.bonusMonths)) base.qty = 1; // khuyến mãi không tự lặp lại
+    const start = last ? addDays(effCard(last).end, 1) : (m.joinDate && m.joinDate > today() ? m.joinDate : today());
+    c = { memberId, classId: cls ? cls.id : '', classKind: cls ? cls.kind || 'community' : '', ...base, start, prevId: last ? last.id : '', price: lastPrice(memberId) || '' };
   }
+  const r = planRule(c);
   const e0 = effCard(c, true);
   window._cardCtx = { memberId, prevId: c.prevId || '', chainStart: e0.start, id: c.id || '' };
   const credit = isNew ? s.credit : 0;
-  const sp = suggestPrice(m, byId('plans', c.planId));
-  openSheet(`<h2>${isNew ? (s.cur ? 'Gia hạn kỳ mới' : 'Bán thẻ') : 'Sửa thẻ'}<button onclick="App.closeSheet()">Đóng</button></h2>
+  const classes = live('classes');
+  openSheet(`<h2>${isNew ? (s.cur ? 'Gia hạn kỳ mới' : 'Kỳ học phí đầu tiên') : 'Sửa kỳ học phí'}<button onclick="App.closeSheet()">Đóng</button></h2>
   <div class="note">Học viên: <b>${esc(m.name)}</b>${isNew && s.cur ? ' · kỳ mới nối tiếp kỳ cũ' : ''}</div>
-  <label class="f"><span>Gói học phí</span><select id="k_plan" onchange="App.cardPlanChange()">${plans.map(p => `<option value="${p.id}" ${p.id === c.planId ? 'selected' : ''}>${esc(p.name)}${num(p.price) ? ' – ' + money(p.price) : ''}</option>`).join('')}</select></label>
+  <label class="f"><span>Ca</span><select id="k_cls" onchange="App.cardClass()">${classes.map(x => `<option value="${x.id}" ${x.id === c.classId ? 'selected' : ''}>${esc(x.name)} · ${esc(cycleText(x))}</option>`).join('')}<option value="" ${!c.classId ? 'selected' : ''}>— Không theo ca —</option></select></label>
+  <label class="f"><span>Chu kỳ tính phí</span><select id="k_unit" onchange="App.cardPlanChange(1)"><option value="month" ${r.unit === 'month' ? 'selected' : ''}>Tròn tháng</option><option value="days" ${r.unit !== 'month' ? 'selected' : ''}>Số buổi/tuần × số tuần</option></select></label>
+  <div class="row" id="k_mrow" style="${r.unit === 'month' ? '' : 'display:none'}"><label class="f"><span>Số tháng</span><input id="k_months" inputmode="numeric" value="${r.unit === 'month' ? r.qty : 1}" oninput="App.cardPlanChange(1)"></label></div>
+  <div class="row" id="k_wrow" style="${r.unit === 'month' ? 'display:none' : ''}"><label class="f"><span>Buổi / tuần</span><input id="k_pw" inputmode="numeric" value="${num(c.perWeek) || 5}" oninput="App.cardPlanChange(1)"></label><label class="f"><span>Số tuần</span><input id="k_wk" inputmode="numeric" value="${num(c.weeks) || (r.unit === 'days' ? Math.round(r.qty / 7) : 4)}" oninput="App.cardPlanChange(1)"></label></div>
+  <div class="row"><label class="f"><span>Tặng thêm (tháng)</span><input id="k_bm" inputmode="numeric" value="${r.bonusMonths || ''}" placeholder="0" oninput="App.cardPlanChange(1)"></label><label class="f"><span>Tặng thêm (ngày)</span><input id="k_bd" inputmode="numeric" value="${r.bonusDays || ''}" placeholder="0" oninput="App.cardPlanChange(1)"></label></div>
   <div class="row"><label class="f"><span>Ngày bắt đầu kỳ</span><input id="k_start" type="date" value="${e0.start}" onchange="App.cardPlanChange(1)"></label>
   <label class="f"><span>Hết kỳ (tự tính)</span><input id="k_endshow" value="${fd(e0.end)}" disabled></label></div>
-  <div class="note" id="k_rule">${esc(ruleText(planRule(c)))}${e0.notes.length ? ' · ' + esc(e0.notes.join(' · ')) : ''}</div>
-  <label class="f"><span>Học phí kỳ này</span>${moneyInput('k_price', c.price)}</label>
-  <div class="note" id="k_hint">${esc(sp.hint)}</div>
+  <div class="note" id="k_rule">${esc(ruleText(r))}${e0.notes.length ? ' · ' + esc(e0.notes.join(' · ')) : ''}</div>
+  <label class="f"><span>Học phí kỳ này của học viên</span>${moneyInput('k_price', c.price, 'Nhập học phí')}</label>
+  ${isNew && lastPrice(memberId) ? `<div class="note">Kỳ trước: ${money(lastPrice(memberId))}</div>` : ''}
   ${credit ? `<label class="ckl" style="display:block"><label><input type="checkbox" id="k_credit" checked onchange="App.cardPlanChange(2)">Trừ tiền bảo lưu còn ${money(credit)}</label></label>` : ''}
   ${isNew ? `<div class="card" style="margin-top:14px"><b>Thu tiền</b>
     <label class="f"><span>Số tiền thu lần này (0 = chưa thu, app sẽ nhắc)</span>${moneyInput('k_pay', Math.max(0, num(c.price) - (credit ? Math.min(credit, num(c.price)) : 0)))}</label>
     <div class="row"><label class="f"><span>Hình thức</span><select id="k_method"><option>Chuyển khoản</option><option>Tiền mặt</option></select></label><label class="f"><span>Ngày thu</span><input id="k_pdate" type="date" value="${today()}"></label></div>
     <button class="btn line full" style="margin-top:10px" onclick="App.pickProof('k_proof')">📷 Ảnh chuyển khoản (tuỳ chọn)</button><div id="k_proof"></div></div>` : ''}
   <div class="btns"><button class="btn" onclick="App.submitSheet()">${isNew ? 'Lưu kỳ học phí' : 'Lưu'}</button></div>
-  ${!isNew ? `<div class="btns"><button class="btn red" onclick="App.delRec('cards','${c.id}','thẻ này (phiếu thu giữ nguyên)')">Xoá thẻ</button></div>` : ''}`, async () => {
-    const p = byId('plans', fv('k_plan')); if (!p) throw new Error('Chọn gói học phí');
+  ${!isNew ? `<div class="btns"><button class="btn red" onclick="App.delRec('cards','${c.id}','kỳ học phí này (phiếu thu giữ nguyên)')">Xoá kỳ</button></div>` : ''}`, async () => {
     const startIn = fv('k_start'); if (!startIn) throw new Error('Chọn ngày bắt đầu');
-    const ctx = window._cardCtx;
+    const price = num(fv('k_price')); if (!price && !confirm('Học phí kỳ này đang là 0đ. Vẫn lưu?')) return false;
+    const ctx = window._cardCtx, rule = cardRuleFromForm(), cls = byId('classes', fv('k_cls'));
     const chained = ctx.prevId && startIn === ctx.chainStart;
-    const price = num(fv('k_price'));
-    const rec = { ...c, planId: p.id, planName: p.name, ...planRule(p), start: startIn, prevId: chained ? ctx.prevId : '', price };
-    delete rec.sessions; delete rec.end;
+    const rec = { ...c, ...rule, classId: cls ? cls.id : '', classKind: cls ? cls.kind || 'community' : '', planId: '', planName: (cls ? cls.name + ' · ' : '') + ruleText(rule), start: startIn, prevId: chained ? ctx.prevId : '', price };
+    delete rec.sessions; delete rec.end; delete rec.months; delete rec.days;
     if (isNew && $('#k_credit') && $('#k_credit').checked) rec.creditUsed = Math.min(credit, price);
     rec.end = effCard(rec, true).end;
     const card = await save('cards', rec);
     if (rec.creditUsed) { for (const f of index().freezes.filter(f => f.memberId === memberId && f.mode === 'money' && !num(f.done))) await save('offdays', { ...f, done: 1 }); }
     if (isNew) {
       const pay = num(fv('k_pay'));
-      if (pay > 0) await save('receipts', { ...nextReceipt(), date: fv('k_pdate') || today(), memberId, cardId: card.id, amount: pay, method: fv('k_method'), note: 'Học phí ' + p.name, photo: window._proof || '' });
+      if (pay > 0) await save('receipts', { ...nextReceipt(), date: fv('k_pdate') || today(), memberId, cardId: card.id, amount: pay, method: fv('k_method'), note: 'Học phí ' + rec.planName, photo: window._proof || '' });
       window._proof = null;
       toast(pay > 0 ? 'Đã lưu kỳ và phiếu thu ' + money(pay) : 'Đã lưu kỳ – chưa thu tiền, app sẽ nhắc');
     } else toast('Đã lưu');
   });
   window._proof = null;
+  const kp = $('#k_price'); if (kp) kp.addEventListener('input', () => cardPlanChange(2));
+}
+function cardRuleFromForm() {
+  const u = fv('k_unit'), bm = num(fv('k_bm')), bd = num(fv('k_bd'));
+  if (u === 'month') return { unit: 'month', qty: num(fv('k_months')) || 1, perWeek: 0, weeks: 0, bonusMonths: bm, bonusDays: bd };
+  const w = num(fv('k_wk')) || 4, pw = num(fv('k_pw')) || 5;
+  return { unit: 'days', qty: w * 7, perWeek: pw, weeks: w, bonusMonths: bm, bonusDays: bd };
+}
+function cardClass() { // đổi ca -> lấy chu kỳ mặc định của ca
+  const cls = byId('classes', fv('k_cls')), r = classRule(cls);
+  $('#k_unit').value = r.unit === 'month' ? 'month' : 'days';
+  if (r.unit === 'month') $('#k_months').value = r.qty; else { $('#k_pw').value = r.perWeek; $('#k_wk').value = r.weeks; }
+  cardPlanChange(1);
 }
 function cardPlanChange(mode) {
-  const ctx = window._cardCtx, m = byId('members', ctx.memberId), p = byId('plans', fv('k_plan')); if (!p) return;
-  const start = fv('k_start');
-  const tmp = { id: ctx.id || '_p', memberId: ctx.memberId, start, ...planRule(p), prevId: ctx.prevId && start === ctx.chainStart ? ctx.prevId : '' };
-  const e = effCard(tmp, true);
+  const ctx = window._cardCtx, m = byId('members', ctx.memberId);
+  const u = fv('k_unit'); $('#k_mrow').style.display = u === 'month' ? '' : 'none'; $('#k_wrow').style.display = u === 'month' ? 'none' : '';
+  const start = fv('k_start'), rule = cardRuleFromForm();
+  const e = effCard({ id: ctx.id || '_p', memberId: ctx.memberId, start, ...rule, prevId: ctx.prevId && start === ctx.chainStart ? ctx.prevId : '' }, true);
   $('#k_endshow').value = fd(e.end);
-  $('#k_rule').textContent = ruleText(planRule(p)) + (e.notes.length ? ' · ' + e.notes.join(' · ') : '');
-  if (!mode) { const sp = suggestPrice(m, p); $('#k_price').value = moneyIn(sp.price); $('#k_hint').textContent = sp.hint; }
+  $('#k_rule').textContent = ruleText(rule) + (e.notes.length ? ' · ' + e.notes.join(' · ') : '');
   const pay = $('#k_pay');
-  if (pay && mode !== 1) { const price = num(fv('k_price')); const cr = $('#k_credit') && $('#k_credit').checked ? Math.min(memberState(m).credit, price) : 0; pay.value = moneyIn(Math.max(0, price - cr)); }
+  if (pay && mode === 2) { const price = num(fv('k_price')); const cr = $('#k_credit') && $('#k_credit').checked ? Math.min(memberState(m).credit, price) : 0; pay.value = moneyIn(Math.max(0, price - cr)); }
 }
+
 async function pickProof(target) {
   const d = await pickImage(1280, 0.7, false); if (!d) return;
   window._proof = await savePhoto(d);
@@ -936,7 +971,6 @@ async function delRec(t, id, label) { if (!confirm('Xoá ' + label + '?')) retur
 VIEWS.more = () => topBar('Thêm') + `<main>
   <div class="list">
     <div class="item" onclick="App.push('report')"><div class="t"><b>📊 Báo cáo & xuất Excel sổ thuế</b><small>Doanh thu, chi phí, lãi lỗ · Mẫu S1a-HKD</small></div><span>›</span></div>
-    <div class="item" onclick="App.push('plans')"><div class="t"><b>🎫 Gói học phí</b><small>Tháng tròn, 4 tuần, theo buổi, tặng thêm…</small></div><span>›</span></div>
     <div class="item" onclick="App.go('classes')"><div class="t"><b>🧘 Ca tập</b><small>Thêm, sửa lịch các ca</small></div><span>›</span></div>
     <div class="item" onclick="App.push('offdays')"><div class="t"><b>🗓️ Ngày nghỉ & bù buổi</b><small>Lễ, Tết, ca nghỉ đột xuất – tự lùi kỳ học phí</small></div><span>›</span></div>
   </div>
@@ -1060,7 +1094,7 @@ VIEWS.report = () => {
   const recs = live('receipts').filter(r => r.date >= f && r.date <= t), exps = live('expenses').filter(r => r.date >= f && r.date <= t);
   const ti = recs.reduce((s, r) => s + num(r.amount), 0), te = exps.reduce((s, r) => s + num(r.amount), 0);
   const byCat = {}; exps.forEach(e => byCat[e.category] = (byCat[e.category] || 0) + num(e.amount));
-  const byPlan = {}; recs.forEach(r => { const c = byId('cards', r.cardId); const k = c ? c.planName : 'Thu khác'; byPlan[k] = (byPlan[k] || 0) + num(r.amount); });
+  const byPlan = {}; recs.forEach(r => { const c = byId('cards', r.cardId); const cl = c && byId('classes', c.classId); const k = c ? (c.classKind ? 'Ca ' + KIND[c.classKind].toLowerCase() : (cl ? cl.name : c.planName)) : 'Thu khác'; byPlan[k] = (byPlan[k] || 0) + num(r.amount); });
   const months = {}; for (let d = f.slice(0, 7); d <= t.slice(0, 7); d = addMonths(d + '-01', 1).slice(0, 7)) months[d] = [0, 0];
   recs.forEach(r => months[monthKey(r.date)] && (months[monthKey(r.date)][0] += num(r.amount)));
   exps.forEach(r => months[monthKey(r.date)] && (months[monthKey(r.date)][1] += num(r.amount)));
@@ -1079,7 +1113,7 @@ VIEWS.report = () => {
     <div class="kv"><span>Lãi (trước thuế)</span><b>${money(ti - te)}</b></div>
     <div class="kv"><span>Số phiếu thu</span><b>${recs.length}</b></div></div>
   ${Object.keys(months).length > 1 ? `<div class="sec">Theo tháng <small style="text-transform:none"><span style="color:var(--ok)">■</span> thu <span style="color:var(--bad)">■</span> chi</small></div><div class="card">${Object.entries(months).map(([k, [a, b]]) => `<div class="bar"><span>T${+k.slice(5)}</span><div class="b" style="flex-direction:column;height:16px;gap:2px;background:none"><i style="width:${a / mx * 100}%;background:var(--ok);height:7px;border-radius:2px"></i><i style="width:${b / mx * 100}%;background:var(--bad);height:7px;border-radius:2px"></i></div></div>`).join('')}</div>` : ''}
-  <div class="sec">Doanh thu theo gói</div><div class="card">${list(byPlan)}</div>
+  <div class="sec">Doanh thu theo loại ca</div><div class="card">${list(byPlan)}</div>
   <div class="sec">Chi phí theo khoản mục</div><div class="card">${list(byCat)}</div>
   <div class="sec">Xuất Excel</div>
   <div class="card">
@@ -1185,29 +1219,24 @@ function vietqr(bin, acc, amount, info) {
 }
 function reminder(memberId) {
   const m = byId('members', memberId), s = memberState(m);
-  const plans = live('plans');
-  const cp = classPlanFor(m);
-  const p = (s.cur && byId('plans', s.cur.planId)) || (cp && cp.plan) || plans[0];
-  const renew = s.cur && num(s.cur.price) ? num(s.cur.price) : suggestPrice(m, p).price;
   const due = s.cur ? addDays(s.info.end, 1) : today();
   openSheet(`<h2>Phiếu nhắc học phí<button onclick="App.closeSheet()">Đóng</button></h2>
   <div class="note">Học viên: <b>${esc(m.name)}</b> ${statusText(s)}</div>
-  <label class="f"><span>Gói kỳ tới</span><select id="n_plan" onchange="App.remPlan()">${plans.map(x => `<option value="${x.id}" data-price="${num(x.price)}" ${p && x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-  <label class="f"><span>Học phí kỳ tới</span>${moneyInput('n_fee', renew)}</label>
+  <label class="f"><span>Học phí kỳ tới</span>${moneyInput('n_fee', lastPrice(memberId), 'Nhập học phí')}</label>
   ${s.debt ? `<label class="f"><span>Nợ cũ</span>${moneyInput('n_debt', s.debt)}</label>` : ''}
   ${s.credit ? `<label class="f"><span>Trừ tiền bảo lưu</span>${moneyInput('n_credit', s.credit)}</label>` : ''}
   <label class="f"><span>Hạn đóng</span><input id="n_due" type="date" value="${due}"></label>
   <div class="btns"><button class="btn" onclick="App.makeReminder('${memberId}')">Tạo phiếu</button></div>
   <div id="n_out"></div>`);
 }
-function remPlan() { const o = $('#n_plan').selectedOptions[0]; $('#n_fee').value = moneyIn(num(o.dataset.price)); }
 async function makeReminder(memberId) {
   const m = byId('members', memberId), s = memberState(m);
-  const planName = $('#n_plan').selectedOptions[0] ? $('#n_plan').selectedOptions[0].textContent : '';
+  const lc = lastCard(memberId), cls = memberClass(m, lc && lc.classId);
+  const nrule = lc && lc.unit ? { ...planRule(lc), bonusMonths: 0, bonusDays: 0, qty: lc.unit === 'month' && num(lc.bonusMonths) ? 1 : planRule(lc).qty } : classRule(cls);
+  const planName = (cls ? cls.name + ' · ' : '') + ruleText(nrule);
   const fee = num(fv('n_fee')), debt = num(fv('n_debt')), credit = num(fv('n_credit')), due = fv('n_due'), total = Math.max(0, fee + debt - credit);
-  const pl = byId('plans', fv('n_plan'));
   const nextStart = s.cur ? addDays(s.info.end, 1) : due;
-  const nextEnd = pl ? effCard({ id: '_n', memberId, start: nextStart, ...planRule(pl) }, true).end : '';
+  const nextEnd = effCard({ id: '_n', memberId, start: nextStart, ...nrule }, true).end;
   const W = 900, P = 50, c = document.createElement('canvas'), x = c.getContext('2d');
   const hasQR = CFG.bankBin && CFG.bankAcc && window.qrcode;
   c.width = W; c.height = 2400;
@@ -1234,8 +1263,8 @@ async function makeReminder(memberId) {
       y += 20;
     }
   }
-  line('Gói kỳ tới', planName.slice(0, 34));
-  if (nextEnd) line('Kỳ tới', fd(nextStart) + ' – ' + fd(nextEnd));
+  line('Kỳ tới', planName.slice(0, 36));
+  if (nextEnd) line('Thời gian', fd(nextStart) + ' – ' + fd(nextEnd));
   line('Học phí', money(fee));
   if (debt) line('Nợ cũ', money(debt), 0, '#c0392b');
   if (credit) line('Trừ tiền bảo lưu', '-' + money(credit), 0, '#2f855a');
@@ -1421,11 +1450,8 @@ async function setLockMin(v) { META.lockMin = +v; await IDB.put('meta', META); t
 async function seed() {
   // id cố định + thời điểm rất cũ: khi cài lại / máy mới, dữ liệu trên Google luôn được ưu tiên, không bị nhân đôi
   const put = async (t, r) => { const rec = { ...r, updatedAt: 1, deleted: 0, _dirty: 1, _fu: {} }; S[t].push(rec); await IDB.put(t, rec); };
-  await put('plans', { id: 'plan-thang', name: 'Tháng tròn', unit: 'month', qty: 1, bonusMonths: 0, bonusDays: 0, price: 450000 });
-  await put('plans', { id: 'plan-4tuan', name: '4 tuần', unit: 'days', qty: 28, bonusMonths: 0, bonusDays: 0, price: 0 });
-  await put('plans', { id: 'plan-20buoi', name: '1 tháng 20 buổi', unit: 'sched', qty: 20, bonusMonths: 0, bonusDays: 0, price: 0 });
-  await put('classes', { id: 'cls-sang', name: 'Ca sáng', start: '05:00', end: '06:00', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, planId: 'plan-thang' });
-  await put('classes', { id: 'cls-chieu', name: 'Ca chiều', start: '17:30', end: '18:30', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, planId: 'plan-thang' });
+  await put('classes', { id: 'cls-sang', name: 'Ca sáng', start: '05:00', end: '06:00', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, kind: 'community', cycle: 'month', months: 1 });
+  await put('classes', { id: 'cls-chieu', name: 'Ca chiều', start: '17:30', end: '18:30', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, kind: 'community', cycle: 'month', months: 1 });
   IX = null;
 }
 async function init() {
@@ -1462,12 +1488,13 @@ async function init() {
 
 window.App = {
   previewColor, pickLogo, clearLogo,
+  cardClass, segPick, classCycle,
   offForm, offCalc, freezeForm, freezeCalc, endFreeze, planUnit,
   doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
   go, push, back, render, closeSheet, submitSheet, fmtMoney, syncNow, delRec,
   classForm, attend, toggleAtt, addToAttend, filterPick, memberForm, formAvatar, changeAvatar, quickAttend, delAtt,
   cardForm, cardPlanChange, pickProof, receiptForm, expenseForm, planForm, saveSettings, saveSync,
-  exportExcel, reminder, remPlan, makeReminder, shareRem, copyRem, backup, restore,
+  exportExcel, reminder, makeReminder, shareRem, copyRem, backup, restore,
   syncInfo: () => push('sync'),
   _dbg: { S, save, byId, toggleAtt, meta: () => META, nextReceipt },
   _t: { cardInfo, memberState, suggestPrice, effCard, pending: () => pendingCount() },
