@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings'];
 const NUMF = ['updatedAt', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -1193,7 +1193,12 @@ async function init() {
   else if (!META.pinHash) showPinSetup();
   else lockApp();
   syncNow();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const hadCtl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then(r => { r.update(); setInterval(() => r.update(), 30 * 60 * 1000); }).catch(() => { });
+    // có bản mới: tải lại 1 lần (trừ khi đang mở form để không mất dữ liệu đang nhập)
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !window._reloaded && !$('#sheet').classList.contains('open')) { window._reloaded = 1; location.reload(); } });
+  }
 }
 
 window.App = {
