@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.5.3';
+const APP_VERSION = '1.5.4';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -12,12 +12,12 @@ const DEF_CFG = {
   slogan: 'Sức khoẻ - Tâm an - Trí tuệ minh', color: '#2e7d32', logo: ''
 };
 // các thiết lập dùng chung cho mọi máy của phòng (đồng bộ qua bảng CaiDat)
-const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
+const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'logoRaw', 'logoShape', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
 const THEMES = [['#2e7d32', 'Xanh lá'], ['#0f766e', 'Xanh ngọc'], ['#1d4ed8', 'Xanh dương'], ['#6d28d9', 'Tím'], ['#be185d', 'Hồng'], ['#c2410c', 'Cam đất'], ['#7c5a3a', 'Nâu trầm'], ['#334155', 'Xám than']];
 function hexMix(hex, to, t) { const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16); const c = [16, 8, 0].map(sh => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); }
 function applyBrand() {
   const b = S.settings.find(r => r.id === 'brand' && !r.deleted);
-  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'hkdName' || k === 'slogan') && b[k] === '') CFG[k] = ''; });
+  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'logoRaw' || k === 'hkdName' || k === 'slogan') && b[k] === '') CFG[k] = ''; });
   const c = /^#[0-9a-f]{6}$/i.test(CFG.color || '') ? CFG.color : '#2e7d32';
   const R = document.documentElement.style;
   R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55));
@@ -311,11 +311,15 @@ function fitLogo(file) {
         if (d[o + 3] > 24 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { const dd = (i + .5 - cx) ** 2 + (y + .5 - cy) ** 2; if (dd > r2) r2 = dd; }
       }
       const R = Math.max(1, Math.sqrt(r2)), OUT = 512, sc = (OUT / 2) * 0.96 / R;
+      // bản cho khung tròn: vuông, hình nằm lọt vòng tròn, giữ nền trong suốt
       const o = document.createElement('canvas'); o.width = o.height = OUT;
-      const ox = o.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, OUT, OUT);
-      ox.imageSmoothingQuality = 'high';
+      const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high';
       ox.drawImage(c, 0, 0, w, h, OUT / 2 - cx * sc, OUT / 2 - cy * sc, w * sc, h * sc);
-      URL.revokeObjectURL(img.src); res(o.toDataURL('image/jpeg', 0.92));
+      // bản theo hình: cắt sát phần có hình, giữ nguyên tỉ lệ và nền trong suốt
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k2 = Math.min(1, 640 / Math.max(bw, bh));
+      const r = document.createElement('canvas'); r.width = Math.round(bw * k2); r.height = Math.round(bh * k2);
+      const rx = r.getContext('2d'); rx.imageSmoothingQuality = 'high'; rx.drawImage(c, x0, y0, bw, bh, 0, 0, r.width, r.height);
+      URL.revokeObjectURL(img.src); res({ circle: o.toDataURL('image/png'), raw: r.toDataURL('image/png') });
     };
     img.onerror = () => rej(new Error('Không đọc được ảnh'));
     img.src = URL.createObjectURL(file);
@@ -343,7 +347,7 @@ async function loadPhoto(id) {
   if (r) { PH.set(id, r.data); return r.data; }
   if (!CFG.scriptUrl || !navigator.onLine || fetching.has(id)) return null;
   fetching.add(id);
-  try { const j = await api('photo_get', { id }); if (j.data) { PH.set(id, j.data); await IDB.put('photos', { id, data: j.data }); return j.data; } } catch (e) { } finally { fetching.delete(id); }
+  try { const j = await api('photo_get', { id }); if (j.data) { if (j.data.includes(';base64,iVBOR')) j.data = j.data.replace(/^data:[^;]+;/, 'data:image/png;'); PH.set(id, j.data); await IDB.put('photos', { id, data: j.data }); return j.data; } } catch (e) { } finally { fetching.delete(id); }
   return null;
 }
 function hydrate() {
@@ -452,7 +456,7 @@ const ICONS = {
 };
 const YOGI = '<svg viewBox="0 0 64 64" fill="currentColor"><circle cx="35" cy="11" r="5"/><path d="M33 18c-3 1-5 4-5 7l-1 13c0 2 1 3 3 3h2l-3 17a2.5 2.5 0 0 0 5 1l4-19c1-3-1-5-3-5h-1l1-9 9 8a2.5 2.5 0 0 0 3-4l-6-6 7-4c3-2 4-6 2-9l-3-3a2 2 0 0 0-3 3l2 2c1 1 0 2-1 2l-8 4c-1-1-2-1-3-1z"/></svg>';
 const LOTUS = '<svg viewBox="0 0 40 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M20 4c-3 4-3 10 0 15 3-5 3-11 0-15z"/><path d="M20 19c-4-2-8-6-9-11 5 0 8 4 9 11zM20 19c4-2 8-6 9-11-5 0-8 4-9 11z"/><path d="M20 19c-5 0-10-2-13-6 5-1 10 1 13 6zM20 19c5 0 10-2 13-6-5-1-10 1-13 6z"/><path d="M8 21h24"/></svg>';
-const brandLogo = cls => CFG.logo ? `<img class="${cls}" data-ph="${esc(CFG.logo)}" alt="">` : `<div class="${cls} deflogo">${YOGI}</div>`;
+const brandLogo = cls => { const free = CFG.logoShape === 'free' && (CFG.logoRaw || CFG.logo); const id = free ? (CFG.logoRaw || CFG.logo) : CFG.logo; return id ? `<img class="${cls}${free ? ' free' : ''}" data-ph="${esc(id)}" alt="">` : `<div class="${cls} deflogo">${YOGI}</div>`; };
 const classIcon = st => { const h = +String(st || '0').slice(0, 2); return h < 9 ? ICONS.sunrise : h >= 19 ? ICONS.moon : ICONS.sun; };
 function renderTabs() {
   const due = remindList().length;
@@ -1037,9 +1041,10 @@ VIEWS.settings = () => topBar('Thông tin phòng tập', 1) + `<main>
   <div class="sec" style="margin-top:6px">Thương hiệu (hiện trên trang chủ & phiếu nhắc)</div>
   <div class="card">
   <div style="display:flex;gap:14px;align-items:center">
-    <div onclick="App.pickLogo()" id="s_logo">${brandLogo('slogo')}</div>
-    <div style="flex:1"><button class="btn sm line" onclick="App.pickLogo()">Chọn logo</button>${CFG.logo ? ' <button class="btn sm red" onclick="App.clearLogo()">Bỏ logo</button>' : ''}<div class="note" style="margin:6px 0 0">Ảnh vuông, nền trong hoặc trắng là đẹp nhất.</div></div>
+    <div onclick="App.pickLogo()" id="s_logo" style="min-width:72px;display:flex;justify-content:center">${brandLogo('slogo')}</div>
+    <div style="flex:1"><button class="btn sm line" onclick="App.pickLogo()">Chọn logo</button>${CFG.logo ? ' <button class="btn sm red" onclick="App.clearLogo()">Bỏ logo</button>' : ''}<div class="note" style="margin:6px 0 0">Nên dùng ảnh PNG nền trong suốt.</div></div>
   </div>
+  <label class="f"><span>Khung logo</span></label><div class="seg" id="s_shape">${[['circle', 'Tròn, nền trắng'], ['free', 'Theo hình (PNG)']].map(([k, l]) => `<button type="button" class="${(CFG.logoShape || 'circle') === k ? 'on' : ''}" data-v="${k}" onclick="App.segPick(this);App.logoPreview()">${l}</button>`).join('')}</div>
   <label class="f"><span>Tên phòng tập</span><input id="s_studio" value="${esc(CFG.studio)}"></label>
   <label class="f"><span>Slogan</span><input id="s_slogan" value="${esc(CFG.slogan)}" placeholder="VD: Sức khoẻ - Tâm an - Trí tuệ minh"></label>
   <label class="f"><span>Màu chủ đạo</span></label>
@@ -1069,11 +1074,23 @@ function previewColor(c, el) {
   pendingColor = c; document.querySelectorAll('.sw').forEach(x => x.classList.remove('on')); if (el) el.classList.add('on');
   const R = document.documentElement.style; R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55)); R.setProperty('--priD', hexMix(c, '#000000', .25)); R.setProperty('--priL', hexMix(c, '#ffffff', .25));
 }
-async function pickLogo() { const d = await pickLogoFile(); if (!d) return; pendingLogo = await savePhoto(d); $('#s_logo').innerHTML = `<img class="slogo" src="${d}">`; }
-function clearLogo() { pendingLogo = ''; $('#s_logo').innerHTML = `<div class="slogo deflogo">${YOGI}</div>`; }
+async function pickLogo() {
+  const d = await pickLogoFile(); if (!d) return;
+  pendingLogo = { circle: await savePhoto(d.circle), raw: await savePhoto(d.raw) };
+  PH.set(pendingLogo.circle, d.circle); PH.set(pendingLogo.raw, d.raw); logoPreview();
+}
+function clearLogo() { pendingLogo = { circle: '', raw: '' }; logoPreview(); }
+function logoPreview() {
+  const shape = segVal('s_shape') || CFG.logoShape || 'circle';
+  const L = pendingLogo !== undefined ? pendingLogo : { circle: CFG.logo, raw: CFG.logoRaw };
+  const id = shape === 'free' ? (L.raw || L.circle) : L.circle;
+  $('#s_logo').innerHTML = id ? `<img class="slogo ${shape === 'free' ? 'free' : ''}" src="${PH.get(id) || ''}" data-ph="${esc(id)}">` : `<div class="slogo deflogo">${YOGI}</div>`;
+  hydrate();
+}
 async function saveSettings() {
   if (pendingColor) CFG.color = pendingColor;
-  if (pendingLogo !== undefined) CFG.logo = pendingLogo;
+  if (pendingLogo !== undefined) { CFG.logo = pendingLogo.circle; CFG.logoRaw = pendingLogo.raw; }
+  CFG.logoShape = segVal('s_shape') || CFG.logoShape || 'circle';
   pendingColor = null; pendingLogo = undefined;
   Object.assign(CFG, { studio: fv('s_studio') || 'Phòng tập Yoga', slogan: fv('s_slogan'), hkdName: fv('s_hkd'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg') });
   await IDB.put('meta', CFG);
@@ -1262,8 +1279,11 @@ async function makeReminder(memberId) {
   c.width = W; c.height = 2400;
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height);
   const PC = CFG.color || '#2e7d32'; x.fillStyle = PC; x.fillRect(0, 0, W, 150);
-  const logoData = CFG.logo ? await loadPhoto(CFG.logo) : null;
-  if (logoData) { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = logoData; }); if (im) { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P + 50 - 46, 75 - 46, 92, 92); x.restore(); } }
+  const freeLogo = CFG.logoShape === 'free' && (CFG.logoRaw || CFG.logo);
+  const logoData = freeLogo ? await loadPhoto(CFG.logoRaw || CFG.logo) : CFG.logo ? await loadPhoto(CFG.logo) : null;
+  if (logoData) { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = logoData; }); if (im) {
+    if (freeLogo) { const k = Math.min(110 / im.width, 120 / im.height); x.drawImage(im, P + 50 - im.width * k / 2, 75 - im.height * k / 2, im.width * k, im.height * k); }
+    else { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P + 50 - 48, 75 - 48, 96, 96); x.restore(); } } }
   const font = (w, sz) => w + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, sans-serif';
   x.fillStyle = '#fff'; x.textAlign = 'center';
   x.font = font('700', 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
@@ -1507,7 +1527,7 @@ async function init() {
 }
 
 window.App = {
-  previewColor, pickLogo, clearLogo,
+  previewColor, pickLogo, clearLogo, logoPreview,
   cardClass, segPick, classCycle,
   offForm, offCalc, freezeForm, freezeCalc, endFreeze, planUnit,
   doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
