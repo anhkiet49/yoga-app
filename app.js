@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -1307,13 +1307,11 @@ function nextRule(m) { const lc = lastCard(m.id), cls = memberClass(m, lc && lc.
 function remFee(m) { const { cls, rule } = nextRule(m); return priceFor(m, cls, rule).price; }
 function reminder(memberId) {
   const m = byId('members', memberId), s = memberState(m);
-  const due = s.cur ? addDays(s.info.end, 1) : today();
   openSheet(`<h2>Phiếu nhắc học phí<button onclick="App.closeSheet()">Đóng</button></h2>
   <div class="note">Học viên: <b>${esc(m.name)}</b> ${statusText(s)}</div>
   <label class="f"><span>Học phí kỳ tới</span>${moneyInput('n_fee', remFee(m), 'Nhập học phí')}</label>
   ${s.debt ? `<label class="f"><span>Nợ cũ</span>${moneyInput('n_debt', s.debt)}</label>` : ''}
   ${s.credit ? `<label class="f"><span>Trừ tiền bảo lưu</span>${moneyInput('n_credit', s.credit)}</label>` : ''}
-  <label class="f"><span>Hạn đóng</span><input id="n_due" type="date" value="${due}"></label>
   <div class="btns"><button class="btn" onclick="App.makeReminder('${memberId}')">Tạo phiếu</button></div>
   <div id="n_out"></div>`);
 }
@@ -1323,8 +1321,8 @@ async function makeReminder(memberId) {
   const lc = lastCard(memberId), cls = memberClass(m, lc && lc.classId);
   const nrule = lc && lc.unit ? { ...planRule(lc), bonusMonths: 0, bonusDays: 0, qty: lc.unit === 'month' && num(lc.bonusMonths) ? 1 : planRule(lc).qty } : classRule(cls);
   const planName = (cls ? cls.name + ' · ' : '') + ruleText(nrule);
-  const fee = num(fv('n_fee')), debt = num(fv('n_debt')), credit = num(fv('n_credit')), due = fv('n_due'), total = Math.max(0, fee + debt - credit);
-  const nextStart = s.cur ? addDays(s.info.end, 1) : due;
+  const fee = num(fv('n_fee')), debt = num(fv('n_debt')), credit = num(fv('n_credit')), total = Math.max(0, fee + debt - credit);
+  const nextStart = s.newFrom || today();
   const nextEnd = effCard({ id: '_n', memberId, start: nextStart, ...nrule }, true).end;
   const W = 900, P = 50, c = document.createElement('canvas'), x = c.getContext('2d');
   const hasQR = CFG.bankBin && CFG.bankAcc && window.qrcode;
@@ -1345,9 +1343,12 @@ async function makeReminder(memberId) {
   y += 100; x.textAlign = 'left';
   const line = (k, v, bold, color) => { x.font = font('400', 30); x.fillStyle = '#6b766f'; x.fillText(k, P, y); x.textAlign = 'right'; x.font = font(bold ? '700' : '500', 30); x.fillStyle = color || '#1f2a24'; x.fillText(v, W - P, y); x.textAlign = 'left'; y += 22; x.strokeStyle = '#e6e2d9'; x.setLineDash([6, 6]); x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke(); x.setLineDash([]); y += 48; };
   line('Học viên', m.name, 1);
+  if (cls) line('Ca tập', cls.name.slice(0, 34));
   if (s.cur) {
-    line('Kỳ hiện tại', fd(s.info.start) + ' – ' + fd(s.info.end));
-    line('Tình trạng', s.st === 'expired' ? 'Kỳ mới đã bắt đầu ' + fd(s.newFrom) : s.st === 'paused' ? 'Đang bảo lưu' : s.info.daysLeft === 0 ? 'Hết kỳ hôm nay' : 'Còn ' + s.info.daysLeft + ' ngày', 0, s.st === 'expired' ? '#c0392b' : '#b7791f');
+    const past = s.info.end < today();
+    line(past ? 'Kỳ trước' : 'Kỳ hiện tại', fd(s.info.start) + ' – ' + fd(s.info.end));
+    if (s.st === 'paused') line('Tình trạng', 'Đang bảo lưu', 0, '#2b6cb0');
+    else if (!past) line('Còn lại', s.info.daysLeft === 0 ? 'Hết kỳ hôm nay' : s.info.daysLeft + ' ngày', 0, '#b7791f');
     const notes = s.info.notes.filter(n => !/^Tặng/.test(n));
     if (notes.length) {
       x.font = font('500', 26); x.fillStyle = '#2b6cb0';
@@ -1355,16 +1356,16 @@ async function makeReminder(memberId) {
       y += 20;
     }
   }
-  line('Kỳ tới', planName.slice(0, 36));
-  if (nextEnd) line('Thời gian', fd(nextStart) + ' – ' + fd(nextEnd));
-  line('Học phí', money(fee));
-  if (debt) line('Nợ cũ', money(debt), 0, '#c0392b');
+  if (nextEnd) line('Kỳ mới', fd(nextStart) + ' – ' + fd(nextEnd), 1);
+  line('Hình thức', ruleText(nrule).slice(0, 36));
+  const extra = debt || credit;
+  if (extra) line('Học phí kỳ mới', money(fee));
+  if (debt) line('Nợ kỳ trước', money(debt), 0, '#c0392b');
   if (credit) line('Trừ tiền bảo lưu', '-' + money(credit), 0, '#2f855a');
   x.fillStyle = hexMix(PC, '#ffffff', .86); x.fillRect(P - 10, y - 46, W - 2 * P + 20, 76);
-  x.font = font('700', 34); x.fillStyle = '#1f2a24'; x.fillText('TỔNG CẦN ĐÓNG', P + 10, y + 4);
+  x.font = font('700', 34); x.fillStyle = '#1f2a24'; x.fillText(extra ? 'TỔNG CỘNG' : 'HỌC PHÍ KỲ MỚI', P + 10, y + 4);
   x.textAlign = 'right'; x.fillStyle = PC; x.font = font('800', 40); x.fillText(money(total), W - P - 10, y + 6); x.textAlign = 'left';
-  y += 80;
-  x.font = font('400', 28); x.fillStyle = '#1f2a24'; x.fillText('Vui lòng hoàn tất trước ngày ' + fd(due), P, y); y += 50;
+  y += 90;
   if (hasQR) {
     const info = noAccent('HP ' + m.name).replace(/[^A-Za-z0-9 ]/g, '').toUpperCase().slice(0, 25);
     const q = qrcode(0, 'M'); q.addData(vietqr(CFG.bankBin, CFG.bankAcc, total, info)); q.make();
@@ -1373,7 +1374,7 @@ async function makeReminder(memberId) {
     const bank = (BANKS.find(b => b[0] === CFG.bankBin) || [, ''])[1];
     let ty = qy + 30, tx = qx + size + 36;
     const tl = (k, v, b) => { x.font = font('400', 24); x.fillStyle = '#6b766f'; x.fillText(k, tx, ty); ty += 36; x.font = font(b ? '700' : '600', 30); x.fillStyle = '#1f2a24'; x.fillText(v, tx, ty); ty += 50; };
-    tl('Ngân hàng', bank); tl('Số tài khoản', CFG.bankAcc, 1); tl('Chủ tài khoản', (CFG.bankName || '').toUpperCase()); tl('Nội dung CK', info);
+    tl('Ngân hàng', bank); tl('Số tài khoản', CFG.bankAcc, 1); tl('Chủ tài khoản', (CFG.bankName || '').toUpperCase()); tl('Nội dung chuyển khoản', info);
     y = Math.max(qy + size, ty - 20) + 40;
     x.font = font('400', 22); x.fillStyle = '#6b766f'; x.fillText('Quét mã bằng app ngân hàng – số tiền và nội dung đã điền sẵn', P, y); y += 30;
   }
@@ -1383,7 +1384,7 @@ async function makeReminder(memberId) {
   const url = c2.toDataURL('image/png');
   window._remBlob = await new Promise(r => c2.toBlob(r, 'image/png'));
   window._remName = 'Nhac-hoc-phi_' + noAccent(m.name).replace(/\s+/g, '-') + '.png';
-  const text = `Chào ${m.name}, ${CFG.studio || 'phòng tập'} xin nhắc học phí ${planName}: ${money(total)}, vui lòng hoàn tất trước ${fd(due)}. ${CFG.msg || ''}`;
+  const text = `Chào ${m.name}, ${CFG.studio || 'phòng tập'} gửi bạn thông tin học phí kỳ mới${nextEnd ? ' (' + fd(nextStart) + ' – ' + fd(nextEnd) + ')' : ''}${cls ? ', ' + cls.name : ''}: ${money(total)}. ${CFG.msg || ''}`.trim();
   window._remText = text;
   $('#n_out').innerHTML = `<div class="sec">Phiếu đã tạo</div><img class="phieu" src="${url}">
   <div class="note">Nhấn giữ ảnh để lưu hoặc dùng nút Chia sẻ (Zalo, Messenger…).</div>
