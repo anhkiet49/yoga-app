@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings'];
 const NUMF = ['updatedAt', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -206,12 +206,18 @@ function fitLogo(file) {
         if (d[o + 3] > 24 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       }
       if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
-      const cw = x1 - x0 + 1, ch = y1 - y0 + 1, side = Math.ceil(Math.max(cw, ch) * 1.04), OUT = 512;
+      // tâm = giữa vùng có hình; bán kính = điểm có hình xa tâm nhất -> toàn bộ hình nằm lọt trong vòng tròn
+      const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
+      let r2 = 0;
+      for (let y = y0; y <= y1; y++) for (let i = x0; i <= x1; i++) {
+        const o = (y * w + i) * 4;
+        if (d[o + 3] > 24 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { const dd = (i + .5 - cx) ** 2 + (y + .5 - cy) ** 2; if (dd > r2) r2 = dd; }
+      }
+      const R = Math.max(1, Math.sqrt(r2)), OUT = 512, sc = (OUT / 2) * 0.96 / R;
       const o = document.createElement('canvas'); o.width = o.height = OUT;
       const ox = o.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, OUT, OUT);
-      const sc = OUT / side;
       ox.imageSmoothingQuality = 'high';
-      ox.drawImage(c, x0, y0, cw, ch, (OUT - cw * sc) / 2, (OUT - ch * sc) / 2, cw * sc, ch * sc);
+      ox.drawImage(c, 0, 0, w, h, OUT / 2 - cx * sc, OUT / 2 - cy * sc, w * sc, h * sc);
       URL.revokeObjectURL(img.src); res(o.toDataURL('image/jpeg', 0.92));
     };
     img.onerror = () => rej(new Error('Không đọc được ảnh'));
