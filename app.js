@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -560,12 +560,12 @@ VIEWS.classes = () => {
   <div class="list">${cls.length ? cls.map(c => { const reg = live('members').filter(m => (m.classIds || []).includes(c.id) && num(m.active) !== 0).length; const n = att.filter(a => a.classId === c.id).length; return `<div class="item" onclick="App.attend('${c.id}','${d}')"><div class="t"><b>${esc(c.start)}–${esc(c.end)} · ${esc(c.name)}</b><small>${esc(c.teacher || 'Chưa ghi HLV')} · ${reg} học viên đăng ký</small></div><span class="tag ${n ? '' : 'gray'}">${n} có mặt</span></div>`; }).join('') : '<div class="empty">Không có ca nào vào ngày này</div>'}</div>
   ${extra.length ? `<div class="sec">Buổi lẻ / ca kèm (${extra.length})</div><div class="list">${extra.map(a => { const m = byId('members', a.memberId); return `<div class="item">${avatar(m)}<div class="t"><b>${esc(m ? m.name : '?')}</b><small>${esc(a.note || 'Buổi lẻ')}</small></div></div>`; }).join('')}</div>` : ''}
   <div class="sec">Danh sách ca <button onclick="App.classForm()">+ Thêm ca</button></div>
-  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span></div></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
+  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span>${num(c.price) ? ` <span class="tag gray">${money(c.price)}</span>` : ''}</div></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
   </main>`;
 };
 function segPick(b) { b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
 function segVal(id) { const b = document.querySelector('#' + id + ' button.on'); return b ? b.dataset.v : ''; }
-function classCycle() { const w = segVal('c_cycle') === 'weeks';  $('#c_wrow').style.display = w ? '' : 'none'; $('#c_cnote').textContent = w ? 'VD 5 buổi/tuần × 4 tuần = kỳ 20 buổi; 3 buổi/tuần × 4 tuần = kỳ 12 buổi. Kỳ kéo dài đúng số tuần, cộng thêm ngày bù khi phòng nghỉ.' : 'Mỗi học viên có ngày vào khác nhau; kỳ tính từ ngày vào đến cùng ngày tháng sau.'; }
+function classCycle() { const w = segVal('c_cycle') === 'weeks'; $('#c_plbl').textContent = 'Học phí ' + (w ? 'mỗi kỳ (' + (num(fv('c_wk')) || 4) + ' tuần)' : 'mỗi tháng');  $('#c_wrow').style.display = w ? '' : 'none'; $('#c_cnote').textContent = w ? 'VD 5 buổi/tuần × 4 tuần = kỳ 20 buổi; 3 buổi/tuần × 4 tuần = kỳ 12 buổi. Kỳ kéo dài đúng số tuần, cộng thêm ngày bù khi phòng nghỉ.' : 'Mỗi học viên có ngày vào khác nhau; kỳ tính từ ngày vào đến cùng ngày tháng sau.'; }
 function classForm(id) {
   const c = byId('classes', id) || { name: '', start: '06:00', end: '07:00', weekdays: [1, 2, 3, 4, 5], teacher: '', capacity: '', active: 1, kind: 'community', cycle: 'month', months: 1, perWeek: 5, weeks: 4 };
   const wds = (c.weekdays || []).map(Number);
@@ -578,14 +578,15 @@ function classForm(id) {
   <label class="f"><span>Chu kỳ tính phí</span></label><div class="seg" id="c_cycle">${[['month', 'Tròn tháng'], ['weeks', 'Buổi/tuần × số tuần']].map(([k, l]) => `<button type="button" class="${(c.cycle || 'month') === k ? 'on' : ''}" onclick="App.segPick(this);App.classCycle()" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="row" id="c_wrow" style="${c.cycle === 'weeks' ? '' : 'display:none'}"><label class="f"><span>Số buổi / tuần</span><input id="c_pw" inputmode="numeric" value="${num(c.perWeek) || (c.weekdays || []).length || 5}"></label><label class="f"><span>Số tuần / kỳ</span><input id="c_wk" inputmode="numeric" value="${num(c.weeks) || 4}"></label></div>
   <div class="note" id="c_cnote">${c.cycle === 'weeks' ? 'VD 5 buổi/tuần × 4 tuần = kỳ 20 buổi; 3 buổi/tuần × 4 tuần = kỳ 12 buổi. Kỳ kéo dài đúng số tuần, cộng thêm ngày bù khi phòng nghỉ.' : 'Mỗi học viên có ngày vào khác nhau; kỳ tính từ ngày vào đến cùng ngày tháng sau.'}</div>
-  <div class="note">Học phí cài riêng trong hồ sơ từng học viên.</div>
+  <label class="f"><span id="c_plbl">Học phí ${c.cycle === 'weeks' ? 'mỗi kỳ (' + (num(c.weeks) || 4) + ' tuần)' : 'mỗi tháng'}</span>${moneyInput('c_price', c.price, 'VD 450.000')}</label>
+  <div class="note">Học viên vào ca này mặc định đóng học phí này. Trường hợp đặc biệt thì ghi “Học phí riêng” trong hồ sơ học viên.</div>
   <label class="f"><span>Trạng thái</span><select id="c_active"><option value="1">Đang hoạt động</option><option value="0" ${num(c.active) === 0 ? 'selected' : ''}>Ngưng</option></select></label>
   <div class="btns"><button class="btn" onclick="App.submitSheet()">Lưu</button></div>
   ${id ? `<div class="btns"><button class="btn red" onclick="App.delRec('classes','${id}','ca tập này')">Xoá ca</button></div>` : ''}`, async () => {
     const name = fv('c_name'); if (!name) throw new Error('Nhập tên ca');
     const wd = [...document.querySelectorAll('input[name=c_wd]:checked')].map(i => +i.value);
     if (!wd.length) throw new Error('Chọn ít nhất 1 ngày');
-    await save('classes', { ...c, name, start: fv('c_start'), end: fv('c_end'), weekdays: wd, teacher: fv('c_teacher'), capacity: num(fv('c_cap')) || '', active: +fv('c_active'), kind: segVal('c_kind'), cycle: segVal('c_cycle'), months: 1, perWeek: num(fv('c_pw')) || wd.length, weeks: num(fv('c_wk')) || 4 });
+    await save('classes', { ...c, name, start: fv('c_start'), end: fv('c_end'), weekdays: wd, teacher: fv('c_teacher'), capacity: num(fv('c_cap')) || '', active: +fv('c_active'), kind: segVal('c_kind'), cycle: segVal('c_cycle'), months: 1, perWeek: num(fv('c_pw')) || wd.length, weeks: num(fv('c_wk')) || 4, price: num(fv('c_price')) || '' });
     toast('Đã lưu ca tập');
   });
 }
@@ -678,7 +679,7 @@ VIEWS.member = id => {
     <div onclick="App.changeAvatar('${id}')">${avatar(m, 1)}</div>
     <div style="flex:1;min-width:0"><b style="font-size:18px">${esc(m.name)}</b>${num(m.active) === 0 ? ' <span class="tag gray">Đã nghỉ</span>' : ''}<br>
     ${m.phone ? `<a href="tel:${esc(m.phone)}">${esc(m.phone)}</a> · <a href="https://zalo.me/${esc(m.phone.replace(/\D/g, ''))}">Zalo</a>` : '<small style="color:var(--mute)">Chưa có SĐT</small>'}<br>
-    <small style="color:var(--mute)">${cls.length ? cls.map(c => esc(c.name)).join(', ') : 'Chưa xếp ca'}${num(m.customPrice) ? ' · học phí ' + money(m.customPrice) + '/kỳ' : ''}</small></div>
+    <small style="color:var(--mute)">${cls.length ? cls.map(c => esc(c.name)).join(', ') : 'Chưa xếp ca'}${num(m.customPrice) ? ' · học phí riêng ' + money(m.customPrice) + '/kỳ' : ''}</small></div>
     <button class="btn sm line" onclick="App.memberForm('${id}')">Sửa</button></div>
   ${cur || '<div class="card empty">Chưa có thẻ học. Bấm “Bán thẻ / Gia hạn”.</div>'}
   <div class="btns"><button class="btn" onclick="App.cardForm('${id}')">${s.cur ? 'Gia hạn kỳ mới' : 'Bán thẻ'}</button>${s.debt ? `<button class="btn ghost" onclick="App.receiptForm({memberId:'${id}'})">Thu nợ</button>` : ''}</div>
@@ -703,7 +704,7 @@ function memberForm(id) {
   <label class="f"><span>Họ tên *</span><input id="m_name" value="${esc(m.name)}"></label>
   <div class="row"><label class="f"><span>Số điện thoại</span><input id="m_phone" type="tel" value="${esc(m.phone)}"></label><label class="f"><span>Ngày vào học</span><input id="m_join" type="date" value="${esc(m.joinDate || '')}"></label></div>
   <label class="f"><span>Ca tập đăng ký</span></label><div class="card ckl" style="margin-top:4px;padding:2px 14px">${live('classes').map(c => `<label><input type="checkbox" name="m_cls" value="${c.id}" ${(m.classIds || []).includes(c.id) ? 'checked' : ''}>${esc(c.name)} <small style="color:var(--mute)">${esc(c.start)} · ${(c.weekdays || []).map(w => WD[w]).join(',')}</small></label>`).join('') || '<div class="empty">Chưa tạo ca. Vào tab Ca tập để thêm.</div>'}</div>
-  <label class="f"><span>Học phí mỗi kỳ (1 tháng hoặc 1 kỳ tuần của ca)</span>${moneyInput('m_price', m.customPrice, 'VD 450.000')}</label>
+  <label class="f"><span>Học phí riêng mỗi kỳ (để trống = theo học phí của ca)</span>${moneyInput('m_price', m.customPrice, 'Theo học phí ca')}</label>
   <label class="f"><span>Ghi chú (sức khoẻ, mục tiêu…)</span><textarea id="m_note">${esc(m.note)}</textarea></label>
   ${id ? `<label class="f"><span>Trạng thái</span><select id="m_active"><option value="1">Đang theo học</option><option value="0" ${num(m.active) === 0 ? 'selected' : ''}>Đã nghỉ</option></select></label>` : ''}
   <div class="btns"><button class="btn" onclick="App.submitSheet()">Lưu</button></div>
@@ -748,9 +749,10 @@ function priceFor(m, cls, rule) {
   const factor = rule.unit === 'month' ? (clsW ? rule.qty * 4 / clsW : rule.qty) : (clsW ? ruleW / clsW : ruleW / 4);
   const unitLbl = clsW ? '/' + clsW + ' tuần' : '/tháng';
   const times = factor === 1 ? '' : ' × ' + (rule.unit === 'month' ? rule.qty + ' tháng' : ruleW + '/' + (clsW || 4) + ' tuần');
-  if (m && num(m.customPrice)) return { price: Math.round(num(m.customPrice) * factor), hint: 'Học phí của học viên ' + money(m.customPrice) + unitLbl + times };
+  if (m && num(m.customPrice)) return { price: Math.round(num(m.customPrice) * factor), hint: 'Học phí riêng ' + money(m.customPrice) + unitLbl + times };
+  if (cls && num(cls.price)) return { price: Math.round(num(cls.price) * factor), hint: 'Học phí ca ' + money(cls.price) + unitLbl + times };
   const lp = m ? lastPrice(m.id) : 0;
-  return { price: lp, hint: lp ? 'Theo học phí kỳ trước (chưa cài học phí trong hồ sơ)' : 'Chưa cài học phí cho học viên – nhập tay hoặc cài trong hồ sơ' };
+  return { price: lp, hint: lp ? 'Theo học phí kỳ trước (ca chưa cài học phí)' : 'Ca chưa cài học phí – nhập tay hoặc cài trong Ca tập' };
 }
 function lastPrice(memberId) { const l = lastCard(memberId); return l ? num(l.price) : 0; }
 function cardForm(memberId, cardId) {
