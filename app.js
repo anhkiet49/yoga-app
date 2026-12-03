@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings'];
 const NUMF = ['updatedAt', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -188,6 +188,41 @@ function compress(file, max, q, square) {
     };
     img.onerror = () => rej(new Error('Không đọc được ảnh'));
     img.src = URL.createObjectURL(file);
+  });
+}
+// Logo: giữ nguyên toàn bộ hình (không cắt), tự bỏ viền trắng/trong suốt thừa, đặt chính giữa nền trắng vuông
+function fitLogo(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, 1200 / Math.max(W, H));
+      const w = Math.round(W * k), h = Math.round(H * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data;
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
+        const o = (y * w + i) * 4;
+        if (d[o + 3] > 24 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+      if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+      const cw = x1 - x0 + 1, ch = y1 - y0 + 1, side = Math.ceil(Math.max(cw, ch) * 1.04), OUT = 512;
+      const o = document.createElement('canvas'); o.width = o.height = OUT;
+      const ox = o.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, OUT, OUT);
+      const sc = OUT / side;
+      ox.imageSmoothingQuality = 'high';
+      ox.drawImage(c, x0, y0, cw, ch, (OUT - cw * sc) / 2, (OUT - ch * sc) / 2, cw * sc, ch * sc);
+      URL.revokeObjectURL(img.src); res(o.toDataURL('image/jpeg', 0.92));
+    };
+    img.onerror = () => rej(new Error('Không đọc được ảnh'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+function pickLogoFile() {
+  return new Promise(res => {
+    const fp = $('#filepick'); fp.value = '';
+    fp.onchange = async () => { const f = fp.files[0]; if (!f) return res(null); try { res(await fitLogo(f)); } catch (e) { toast(e.message); res(null); } };
+    fp.click();
   });
 }
 function pickImage(max, q, square) {
@@ -767,7 +802,7 @@ function previewColor(c, el) {
   pendingColor = c; document.querySelectorAll('.sw').forEach(x => x.classList.remove('on')); if (el) el.classList.add('on');
   const R = document.documentElement.style; R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55)); R.setProperty('--priD', hexMix(c, '#000000', .25)); R.setProperty('--priL', hexMix(c, '#ffffff', .25));
 }
-async function pickLogo() { const d = await pickImage(400, 0.9, true); if (!d) return; pendingLogo = await savePhoto(d); $('#s_logo').innerHTML = `<img class="slogo" src="${d}">`; }
+async function pickLogo() { const d = await pickLogoFile(); if (!d) return; pendingLogo = await savePhoto(d); $('#s_logo').innerHTML = `<img class="slogo" src="${d}">`; }
 function clearLogo() { pendingLogo = ''; $('#s_logo').innerHTML = `<div class="slogo deflogo">${YOGI}</div>`; }
 async function saveSettings() {
   if (pendingColor) CFG.color = pendingColor;
@@ -959,7 +994,7 @@ async function makeReminder(memberId) {
   x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height);
   const PC = CFG.color || '#2e7d32'; x.fillStyle = PC; x.fillRect(0, 0, W, 150);
   const logoData = CFG.logo ? await loadPhoto(CFG.logo) : null;
-  if (logoData) { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = logoData; }); if (im) { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P - 2, 23, 104, 104); x.restore(); } }
+  if (logoData) { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = logoData; }); if (im) { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P + 50 - 46, 75 - 46, 92, 92); x.restore(); } }
   const font = (w, sz) => w + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, sans-serif';
   x.fillStyle = '#fff'; x.textAlign = 'center';
   x.font = font('700', 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
