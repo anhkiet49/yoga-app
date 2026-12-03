@@ -1,6 +1,7 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.7';
+const APP_VERSION = '1.7.8';
+const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -424,7 +425,7 @@ async function syncNow(manual) {
       const d = S[t].filter(r => r._dirty);
       if (d.length) { changes[t] = d.map(r => { const c = { ...r }; delete c._dirty; return c; }); sent[t] = d.map(r => [r.id, r.updatedAt]); }
     });
-    const j = await api('sync', { since: META.lastSync || 0, changes });
+    const j = await api('sync', { since: META.lastSync || 0, changes, tables: TABLES });
     for (const t in sent) for (const [id, u] of sent[t]) { const r = byId(t, id); if (r && r.updatedAt === u) { delete r._dirty; await IDB.put(t, r); } }
     let changed = 0;
     for (const t of TABLES) for (const raw of (j.data[t] || [])) {
@@ -436,7 +437,7 @@ async function syncNow(manual) {
         await IDB.put(t, m); changed++;
       }
     }
-    META.lastSync = j.serverTime; await IDB.put('meta', META);
+    META.lastSync = j.serverTime; META.serverVer = num(j.ver); await IDB.put('meta', META);
     IX = null; applyBrand(); setSync('ok');
     if (changed || manual) render();
     if (manual) toast('Đã đồng bộ với Google Sheets');
@@ -1186,7 +1187,7 @@ VIEWS.sync = () => topBar('Đồng bộ Google', 1) + `<main>
   <label class="f" style="margin-top:0"><span>Địa chỉ ứng dụng web (Apps Script)</span><input id="y_url" value="${esc(CFG.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
   <label class="f"><span>Mật khẩu đồng bộ (dòng MAT_KHAU trong Code.gs)</span><input id="y_key" type="password" value="${esc(CFG.key)}"></label>
   <div class="btns"><button class="btn" onclick="App.saveSync()">Lưu & đồng bộ ngay</button></div></div>
-  ${CFG.scriptUrl ? `<div class="card"><div class="kv"><span>Trạng thái</span><b>${syncState === 'err' ? 'Lỗi' : syncState === 'ok' ? 'Tốt' : '—'}</b></div><div class="kv"><span>Lần đồng bộ cuối</span><b>${META.lastSync ? new Date(META.lastSync).toLocaleString('vi-VN') : 'chưa'}</b></div><div class="kv"><span>Thay đổi đang chờ</span><b>${pendingCount()}</b></div>${syncMsg ? `<div class="note" style="color:var(--bad)">${esc(syncMsg)}</div>` : ''}
+  ${CFG.scriptUrl ? `<div class="card"><div class="kv"><span>Trạng thái</span><b>${syncState === 'err' ? 'Lỗi' : syncState === 'ok' ? 'Tốt' : '—'}</b></div><div class="kv"><span>Lần đồng bộ cuối</span><b>${META.lastSync ? new Date(META.lastSync).toLocaleString('vi-VN') : 'chưa'}</b></div><div class="kv"><span>Thay đổi đang chờ</span><b>${pendingCount()}</b></div><div class="kv"><span>Mã đồng bộ</span><b style="color:${(META.serverVer || 0) < NEED_SERVER ? 'var(--bad)' : 'inherit'}">bản ${META.serverVer || 'cũ'}${(META.serverVer || 0) < NEED_SERVER ? ' – cần cập nhật lên bản ' + NEED_SERVER : ''}</b></div>${syncMsg ? `<div class="note" style="color:var(--bad)">${esc(syncMsg)}</div>` : ''}
   <div class="btns"><button class="btn line" onclick="App.syncNow(1)">Đồng bộ ngay</button></div></div>` : ''}
   </main>`;
 async function saveSync() {
