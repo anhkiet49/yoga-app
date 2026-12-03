@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.7.3';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -252,6 +252,11 @@ function memberState(m) {
   return { cur, info, st, debt, future, lost: false, cards, newFrom, overdue, freeze: fz, credit: memberCredit(m) };
 }
 // Học viên nghỉ: đã đến ngày nghỉ (hoặc đánh dấu nghỉ). Báo nghỉ trước (ngày nghỉ ở tương lai) thì vẫn tập tới ngày đó nhưng không nhắc kỳ mới
+// số học viên đang đăng ký ca (không tính người đã nghỉ); có sĩ số tối đa thì hiện dạng 12/15
+const regCount = cid => live('members').filter(m => !isOff(m) && (m.classIds || []).includes(cid)).length;
+const regText = c => { const n = regCount(c.id); return num(c.capacity) ? n + '/' + num(c.capacity) + ' HV' : n + ' HV'; };
+const regTag = c => { const n = regCount(c.id), full = num(c.capacity) && n >= num(c.capacity); return `<span class="tag ${full ? 'bad' : n ? '' : 'gray'}" style="margin-left:auto;flex:none">${regText(c)}</span>`; };
+const byStart = (a, b) => (a.start || '').localeCompare(b.start || '');
 const isOff = m => num(m.active) === 0 || !!(m.quitDate && m.quitDate <= today());
 const quitting = m => !!(m.quitDate && m.quitDate > today());
 function lastCard(memberId) { const cards = (index().cardsOf[memberId] || []).slice().sort((a, b) => effCard(b).end.localeCompare(effCard(a).end)); return cards[0] || null; }
@@ -569,7 +574,7 @@ VIEWS.classes = () => {
   <div class="list">${cls.length ? cls.map(c => { const reg = live('members').filter(m => (m.classIds || []).includes(c.id) && !isOff(m)).length; const n = att.filter(a => a.classId === c.id).length; return `<div class="item" onclick="App.attend('${c.id}','${d}')"><div class="t"><b>${esc(c.start)}–${esc(c.end)} · ${esc(c.name)}</b><small>${esc(c.teacher || 'Chưa ghi HLV')} · ${reg} học viên đăng ký</small></div><span class="tag ${n ? '' : 'gray'}">${n} có mặt</span></div>`; }).join('') : '<div class="empty">Không có ca nào vào ngày này</div>'}</div>
   ${extra.length ? `<div class="sec">Buổi lẻ / ca kèm (${extra.length})</div><div class="list">${extra.map(a => { const m = byId('members', a.memberId); return `<div class="item">${avatar(m)}<div class="t"><b>${esc(m ? m.name : '?')}</b><small>${esc(a.note || 'Buổi lẻ')}</small></div></div>`; }).join('')}</div>` : ''}
   <div class="sec">Danh sách ca <button onclick="App.classForm()">+ Thêm ca</button></div>
-  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span>${num(c.price) ? ` <span class="tag gray">${money(c.price)}</span>` : ''}</div></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
+  <div class="list">${live('classes').sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(c => `<div class="item" onclick="App.classForm('${c.id}')"><div class="t"><b>${esc(c.name)}${num(c.active) === 0 ? ' (ngưng)' : ''}</b><small>${esc(c.start)}–${esc(c.end)} · ${(c.weekdays || []).map(Number).sort((a, b) => (a || 7) - (b || 7)).map(w => WD[w]).join(', ')}${c.teacher ? ' · ' + esc(c.teacher) : ''}</small><div style="margin-top:4px"><span class="tag ${c.kind === 'private' ? 'warn' : c.kind === 'kid' ? 'blue' : ''}">${KIND[c.kind || 'community']}</span> <span class="tag gray">${esc(cycleText(c))}</span>${num(c.price) ? ` <span class="tag gray">${money(c.price)}</span>` : ''}</div></div><div style="text-align:center;flex:none"><b style="font-size:20px;color:var(--pri)">${regCount(c.id)}</b><small style="display:block;color:var(--mute);font-size:11px">${num(c.capacity) ? '/' + num(c.capacity) + ' ' : ''}học viên</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Chưa có ca nào. Bấm “+ Thêm ca”.</div>'}</div>
   </main>`;
 };
 function segPick(b) { b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
@@ -714,7 +719,7 @@ function memberForm(id) {
   <div class="note" style="text-align:center">Chạm để chọn ảnh đại diện</div>
   <label class="f"><span>Họ tên *</span><input id="m_name" value="${esc(m.name)}"></label>
   <div class="row"><label class="f"><span>Số điện thoại</span><input id="m_phone" type="tel" value="${esc(m.phone)}"></label><label class="f"><span>Ngày vào học</span><input id="m_join" type="date" value="${esc(m.joinDate || '')}"></label></div>
-  <label class="f"><span>Ca tập đăng ký</span></label><div class="card ckl" style="margin-top:4px;padding:2px 14px">${live('classes').map(c => `<label><input type="checkbox" name="m_cls" value="${c.id}" ${(m.classIds || []).includes(c.id) ? 'checked' : ''}>${esc(c.name)} <small style="color:var(--mute)">${esc(c.start)} · ${(c.weekdays || []).map(w => WD[w]).join(',')}</small></label>`).join('') || '<div class="empty">Chưa tạo ca. Vào tab Ca tập để thêm.</div>'}</div>
+  <label class="f"><span>Ca tập đăng ký</span></label><div class="card ckl" style="margin-top:4px;padding:2px 14px">${live('classes').filter(c => num(c.active) !== 0 || (m.classIds || []).includes(c.id)).sort(byStart).map(c => `<label><input type="checkbox" name="m_cls" value="${c.id}" ${(m.classIds || []).includes(c.id) ? 'checked' : ''}><span style="min-width:0">${esc(c.name)} <small style="color:var(--mute)">${esc(c.start)} · ${(c.weekdays || []).map(w => WD[w]).join(',')}</small></span>${regTag(c)}</label>`).join('') || '<div class="empty">Chưa tạo ca. Vào tab Ca tập để thêm.</div>'}</div>
   <label class="f"><span>Học phí riêng mỗi kỳ (để trống = theo học phí của ca)</span>${moneyInput('m_price', m.customPrice, 'Theo học phí ca')}</label>
   <label class="f"><span>Ghi chú (sức khoẻ, mục tiêu…)</span><textarea id="m_note">${esc(m.note)}</textarea></label>
   ${id ? `<label class="f"><span>Trạng thái</span><select id="m_active"><option value="1">Đang theo học</option>${quitting(m) ? `<option value="q" selected>Đã báo nghỉ – nghỉ từ ${fd(m.quitDate)}</option>` : ''}<option value="0" ${isOff(m) ? 'selected' : ''}>Đã nghỉ</option></select></label>` : ''}
@@ -921,7 +926,7 @@ function returnForm(memberId) {
   <label class="f"><span>Ngày đi học lại</span><input id="r_date" type="date" value="${today()}"></label>
   <div class="note">Kỳ học phí mới tính từ ngày này, không tính khoảng thời gian đã nghỉ. Lịch sử cũ vẫn giữ nguyên.</div>
   <label class="f"><span>Ca tập</span></label>
-  <div class="card ckl" style="margin-top:4px;padding:2px 14px">${cls.map(c => `<label><input type="checkbox" name="r_cls" value="${c.id}" ${(m.classIds || []).includes(c.id) ? 'checked' : ''}>${esc(c.name)} <small style="color:var(--mute)">${esc(c.start)}–${esc(c.end)}</small></label>`).join('')}</div>
+  <div class="card ckl" style="margin-top:4px;padding:2px 14px">${cls.map(c => `<label><input type="checkbox" name="r_cls" value="${c.id}" ${(m.classIds || []).includes(c.id) ? 'checked' : ''}><span style="min-width:0">${esc(c.name)} <small style="color:var(--mute)">${esc(c.start)}–${esc(c.end)}</small></span>${regTag(c)}</label>`).join('')}</div>
   <div class="btns"><button class="btn" onclick="App.submitSheet()">Mở lại & thu học phí</button></div>`, async () => {
     const d = fv('r_date'); if (!d) throw new Error('Chọn ngày');
     const ids = [...document.querySelectorAll('input[name=r_cls]:checked')].map(i => i.value);
