@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.4';
+const APP_VERSION = '1.7.5';
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
 const S = {}; TABLES.forEach(t => S[t] = []);
@@ -364,7 +364,7 @@ function hydrate() {
   document.querySelectorAll('[data-ph]').forEach(async el => {
     const d = await loadPhoto(el.dataset.ph);
     if (!d) return;
-    if (el.tagName === 'IMG') el.src = d;
+    if (el.tagName === 'IMG') { if (el.classList.contains('hlogo')) el.onload = fitName; el.src = d; }
     else { const i = document.createElement('img'); i.src = d; i.className = el.className; i.onclick = el.onclick; el.replaceWith(i); }
   });
 }
@@ -479,8 +479,17 @@ function topBar(title, back) {
 function render() {
   const V = VIEWS[view] || VIEWS.home;
   $('#app').innerHTML = V(arg);
-  renderTabs(); hydrate();
+  renderTabs(); hydrate(); fitName();
 }
+// Tên phòng tập luôn nằm 1 dòng: tự thu nhỏ chữ nếu dài (tối thiểu 17px), sau khi font tải xong thì canh lại
+function fitName() {
+  const h = document.querySelector('.htxt h1'); if (!h) return;
+  const row = h.closest('.hero-row'), logo = row.querySelector('.hlogo'), dv = row.querySelector('.hdiv');
+  const avail = row.clientWidth - (logo ? logo.getBoundingClientRect().width : 0) - (dv ? 1.5 : 0) - 2 * 14 - 2;
+  h.style.fontSize = ''; const base = parseFloat(getComputedStyle(h).fontSize);
+  if (h.scrollWidth > avail) h.style.fontSize = Math.max(17, base * avail / h.scrollWidth) + 'px';
+}
+if (document.fonts) document.fonts.ready.then(fitName);
 function go(v, a) { stack = []; view = v; arg = a; render(); window.scrollTo(0, 0); }
 function push(v, a) { stack.push([view, arg, window.scrollY]); view = v; arg = a; render(); window.scrollTo(0, 0); }
 function back() { if (pendingColor) { pendingColor = null; applyBrand(); } pendingLogo = undefined; const p = stack.pop(); if (!p) return go('home'); view = p[0]; arg = p[1]; render(); window.scrollTo(0, p[2] || 0); }
