@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.9';
+const APP_VERSION = '1.8.0';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -1329,8 +1329,8 @@ async function shareFile(blob, name) {
 }
 
 /* ----- Phiếu nhắc học phí (ảnh) ----- */
-const SLIP_DEF = 'GIA HẠN KỲ TẬP';
-const SLIP_TITLES = ['GIA HẠN KỲ TẬP', 'THÔNG TIN KỲ TẬP MỚI', 'THÔNG TIN HỌC PHÍ', 'HÀNH TRÌNH TẬP LUYỆN', 'PHIẾU NHẮC HỌC PHÍ'];
+const SLIP_DEF = 'THẺ HỌC VIÊN';
+const SLIP_TITLES = ['THẺ HỌC VIÊN', 'THẺ HỘI VIÊN', 'THẺ TẬP LUYỆN', 'GIA HẠN KỲ TẬP', 'THÔNG TIN KỲ TẬP MỚI', 'PHIẾU NHẮC HỌC PHÍ'];
 function tlv(id, v) { return id + String(v.length).padStart(2, '0') + v; }
 function crc16(s) { let c = 0xFFFF; for (let i = 0; i < s.length; i++) { c ^= s.charCodeAt(i) << 8; for (let j = 0; j < 8; j++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c.toString(16).toUpperCase().padStart(4, '0'); }
 function vietqr(bin, acc, amount, info) {
