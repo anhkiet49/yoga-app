@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -18,7 +18,7 @@ const THEMES = [['#2e7d32', 'Xanh lá'], ['#0f766e', 'Xanh ngọc'], ['#1d4ed8',
 function hexMix(hex, to, t) { const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16); const c = [16, 8, 0].map(sh => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); }
 function applyBrand() {
   const b = S.settings.find(r => r.id === 'brand' && !r.deleted);
-  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'logoRaw' || k === 'hkdName' || k === 'slogan' || k === 'fontName' || k === 'fontSlogan') && b[k] === '') CFG[k] = ''; });
+  if (b) SHARED_KEYS.concat(['hkdName']).forEach(k => { if (b[k] !== undefined && b[k] !== '') CFG[k] = b[k]; else if ((k === 'logo' || k === 'logoRaw' || k === 'hkdName' || k === 'slogan' || k === 'fontName' || k === 'fontSlogan' || k === 'slipTitle') && b[k] === '') CFG[k] = ''; });
   const c = /^#[0-9a-f]{6}$/i.test(CFG.color || '') ? CFG.color : '#2e7d32';
   const R = document.documentElement.style;
   R.setProperty('--pri', c); R.setProperty('--pri2', hexMix(c, '#ffffff', .86)); R.setProperty('--pri3', hexMix(c, '#ffffff', .55));
@@ -1350,6 +1350,125 @@ function reminder(memberId) {
   <div class="btns"><button class="btn" onclick="App.makeReminder('${memberId}')">Tạo phiếu</button></div>
   <div id="n_out"></div>`);
 }
+/* Thẻ học viên dạng ảnh – cùng nhận diện với header trang chủ. Chỉ vẽ, không đổi dữ liệu. */
+const SLIP_IC = {
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2',
+  hist: 'M3 9h18M8 3v4M16 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 14h3',
+  cal: 'M3 9h18M8 3v4M16 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM9 15l2 2 4-4',
+  repeat: 'M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4',
+  tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9zM8 8h.01'
+};
+const LOTUS_P = ['M20 4c-3 4-3 10 0 15 3-5 3-11 0-15z', 'M20 19c-4-2-8-6-9-11 5 0 8 4 9 11zM20 19c4-2 8-6 9-11-5 0-8 4-9 11z', 'M20 19c-5 0-10-2-13-6 5-1 10 1 13 6zM20 19c5 0 10-2 13-6-5-1-10 1-13 6z'];
+async function drawSlip(d) {
+  const W = 1080, P = 56, c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = W; c.height = 3600;
+  const css = getComputedStyle(document.documentElement), cv = (n, f) => (css.getPropertyValue(n) || '').trim() || f;
+  const PC = CFG.color || '#2e7d32', PD = cv('--priD', hexMix(PC, '#000000', .25)), PL = cv('--priL', hexMix(PC, '#ffffff', .25));
+  const BG = '#f5f4ef', INK = '#1d2923', MUTE = '#6b7971', LINE = '#e3e8e2', LIGHT = hexMix(PC, '#ffffff', .87), GOLD = '#f6e7a8';
+  const sys = (w, sz) => `${w} ${sz}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const rr = (X, Y, w, h, r) => { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); };
+  const fit = (t, mk, sz, min, maxW) => { x.font = mk(sz); while (sz > min && x.measureText(t).width > maxW) { sz -= 1; x.font = mk(sz); } if (x.measureText(t).width > maxW) { while (t.length > 1 && x.measureText(t + '…').width > maxW) t = t.slice(0, -1); t += '…'; } return t; };
+  const icon = (name, cx, cy, sz, col) => { x.save(); x.translate(cx - sz / 2, cy - sz / 2); x.scale(sz / 24, sz / 24); x.strokeStyle = col; x.lineWidth = 1.8; x.lineCap = 'round'; x.lineJoin = 'round'; x.stroke(new Path2D(SLIP_IC[name])); x.restore(); };
+  const lotus = (cx, cy, w, col, lw) => { const k = w / 40; x.save(); x.translate(cx - 20 * k, cy - 12 * k); x.scale(k, k); x.strokeStyle = col; x.lineWidth = lw / k; x.lineJoin = 'round'; LOTUS_P.forEach(p => x.stroke(new Path2D(p))); x.restore(); };
+  // ---- nền
+  x.fillStyle = BG; x.fillRect(0, 0, W, c.height);
+  // ---- HEADER thương hiệu
+  const HH = 400;
+  let g = x.createLinearGradient(0, 0, W, HH); g.addColorStop(0, PD); g.addColorStop(.55, PC); g.addColorStop(1, PL);
+  x.fillStyle = g; x.fillRect(0, 0, W, HH);
+  x.fillStyle = 'rgba(255,255,255,.06)'; x.beginPath(); x.arc(W - 90, 40, 260, 0, 7); x.fill();
+  // logo
+  const freeLogo = CFG.logoShape === 'free' && (CFG.logoRaw || CFG.logo);
+  const ld = freeLogo ? await loadPhoto(CFG.logoRaw || CFG.logo) : CFG.logo ? await loadPhoto(CFG.logo) : null;
+  const im = ld ? await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = ld; }) : null;
+  const LB = 210; let lw = 0, lh = 0;
+  if (im) { if (freeLogo) { const k = Math.min(LB / im.width, LB / im.height); lw = im.width * k; lh = im.height * k; } else { lw = lh = LB; } }
+  // khối chữ
+  const name = CFG.studio || 'Phòng tập Yoga', slogan = CFG.slogan || '';
+  const gap = im ? 38 : 0, divW = im ? 2 : 0, maxTW = W - 2 * P - (im ? lw + 2 * gap + divW : 0);
+  const nameF = sz => fontCss(CFG.fontName, 1, sz), sloF = sz => fontCss(CFG.fontSlogan, 0, sz);
+  const nameT = fit(name, nameF, 66, 34, maxTW); const nW = x.measureText(nameT).width; const nameFont = x.font;
+  let sloT = '', sW = 0, sloFont = '';
+  if (slogan) { sloT = fit(slogan, sloF, 36, 22, maxTW); sW = x.measureText(sloT).width; sloFont = x.font; }
+  const TW = Math.max(nW, sW, 240), GW = (im ? lw + 2 * gap + divW : 0) + TW, gx = (W - GW) / 2, midY = 178;
+  const tH = 66 + (slogan ? 52 : 0) + 64, tTop = midY - tH / 2;
+  if (im) {
+    if (freeLogo) x.drawImage(im, gx, midY - lh / 2, lw, lh);
+    else { x.save(); x.fillStyle = '#fff'; x.beginPath(); x.arc(gx + LB / 2, midY, LB / 2, 0, 7); x.fill(); x.clip(); x.drawImage(im, gx + 14, midY - LB / 2 + 14, LB - 28, LB - 28); x.restore(); }
+    x.fillStyle = 'rgba(255,255,255,.5)'; x.fillRect(gx + lw + gap, tTop + 4, divW, tH - 8);
+  }
+  const tx = gx + (im ? lw + 2 * gap + divW : 0) + TW / 2;
+  x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = '#fff'; x.font = nameFont; x.fillText(nameT, tx, tTop + 56);
+  if (slogan) { x.font = sloFont; x.fillStyle = GOLD; x.fillText(sloT, tx, tTop + 56 + 52); }
+  const oy = tTop + tH - 22; x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 1.5;
+  x.beginPath(); x.moveTo(tx - TW / 2, oy); x.lineTo(tx - 40, oy); x.moveTo(tx + 40, oy); x.lineTo(tx + TW / 2, oy); x.stroke();
+  lotus(tx, oy - 4, 56, 'rgba(255,255,255,.85)', 1.6);
+  // sóng nhiều lớp ở mép dưới header (giống trang chủ)
+  const wave = (pts, fill, a) => { x.save(); x.globalAlpha = a; x.fillStyle = fill; const sx = W / 400, sy = 120 / 60, oy2 = HH - 120; x.beginPath(); x.moveTo(0, oy2 + pts[0] * sy);
+    x.bezierCurveTo(pts[1] * sx, oy2 + pts[2] * sy, pts[3] * sx, oy2 + pts[4] * sy, pts[5] * sx, oy2 + pts[6] * sy);
+    x.bezierCurveTo(pts[7] * sx, oy2 + pts[8] * sy, pts[9] * sx, oy2 + pts[10] * sy, W, oy2 + pts[11] * sy); x.lineTo(W, HH + 2); x.lineTo(0, HH + 2); x.closePath(); x.fill(); x.restore(); };
+  wave([30, 100, 2, 180, 4, 255, 22, 330, 40, 370, 50, 12], '#ffffff', .12);
+  wave([34, 90, 0, 170, 6, 250, 26, 330, 46, 360, 52, 18], PL, .55);
+  wave([44, 110, 14, 190, 22, 270, 38, 350, 54, 370, 58, 34], BG, 1);
+  // watermark hoa sen rất nhạt
+  lotus(W - 170, HH + 150, 300, hexMix(PC, BG, .9), 3);
+  // ---- tiêu đề
+  let y = HH + 70; x.textAlign = 'center';
+  x.fillStyle = INK; const ttl = fit((CFG.slipTitle || SLIP_DEF).toUpperCase(), sz => sys('800', sz), 58, 34, W - 2 * P); x.fillText(ttl, W / 2, y);
+  y += 50; x.font = sys('400', 28); x.fillStyle = MUTE; x.fillText('Ngày lập: ' + fd(today()), W / 2, y);
+  if (d.chip) {
+    y += 34; const cc = { ok: [LIGHT, PD], warn: ['#fbf1df', '#9a6416'], info: ['#e5eef8', '#2b6cb0'] }[d.chip.c] || [LIGHT, PD];
+    x.font = sys('600', 26); const cw = x.measureText(d.chip.t).width + 48; x.fillStyle = cc[0]; rr(W / 2 - cw / 2, y, cw, 50, 25); x.fill();
+    x.fillStyle = cc[1]; x.fillText(d.chip.t, W / 2, y + 34); y += 50;
+  }
+  y += 36;
+  // ---- thông tin học viên (thẻ trắng)
+  const RH = 96, cardX = P - 16, cardW = W - 2 * (P - 16), noteH = d.notes.length ? d.notes.length * 44 + 24 : 0;
+  const cardH = d.rows.length * RH + noteH + 24;
+  x.save(); x.shadowColor = 'rgba(29,41,35,.06)'; x.shadowBlur = 24; x.shadowOffsetY = 6; x.fillStyle = '#fff'; rr(cardX, y, cardW, cardH, 30); x.fill(); x.restore();
+  let ry = y + 12;
+  d.rows.forEach((r, i) => {
+    const cy = ry + RH / 2; icon(r.ic, cardX + 52, cy, 32, PC);
+    x.textAlign = 'left'; x.font = sys('400', 30); x.fillStyle = MUTE; x.fillText(r.k, cardX + 90, cy + 11);
+    const kW = x.measureText(r.k).width, vMax = cardW - 90 - kW - 40 - 32;
+    x.textAlign = 'right'; x.fillStyle = r.col || INK; const vt = fit(String(r.v), sz => sys(r.b ? '700' : '500', sz), 32, 22, vMax); x.fillText(vt, cardX + cardW - 32, cy + 11);
+    if (i < d.rows.length - 1 || noteH) { x.fillStyle = LINE; x.fillRect(cardX + 90, ry + RH - 1, cardW - 90 - 32, 1.5); }
+    ry += RH;
+  });
+  if (noteH) { x.textAlign = 'left'; x.font = sys('500', 26); x.fillStyle = '#2b6cb0'; ry += 14; d.notes.forEach(n => { x.fillText('• ' + fit(n, sz => sys('500', sz), 26, 20, cardW - 120), cardX + 52, ry + 30); ry += 44; }); }
+  y += cardH + 30;
+  // ---- khối học phí
+  x.fillStyle = LIGHT; rr(cardX, y, cardW, 136, 30); x.fill();
+  x.textAlign = 'left'; x.fillStyle = INK; x.font = sys('700', 34); const fl = d.feeLabel; x.fillText(fl, cardX + 40, y + 80);
+  const flW = x.measureText(fl).width; x.textAlign = 'right'; x.fillStyle = PC; const amt = fit(money(d.total), sz => sys('800', sz), 64, 36, cardW - 80 - flW - 30); x.fillText(amt, cardX + cardW - 40, y + 90);
+  y += 136 + 30;
+  // ---- thanh toán
+  if (d.qrText) {
+    const q = qrcode(0, 'M'); q.addData(d.qrText); q.make();
+    const n = q.getModuleCount(), cs = Math.floor(320 / n), qs = cs * n, pad = 22;
+    const body = Math.max(qs + 2 * pad, 30 + 4 * 92 - 30), ph = 34 + body + 40 + 80;
+    x.save(); x.shadowColor = 'rgba(29,41,35,.06)'; x.shadowBlur = 24; x.shadowOffsetY = 6; x.fillStyle = '#fff'; rr(cardX, y, cardW, ph, 30); x.fill(); x.restore();
+    const qx = cardX + 34, qy = y + 34;
+    x.fillStyle = '#fff'; x.fillRect(qx, qy, qs + 2 * pad, qs + 2 * pad); x.strokeStyle = LINE; x.lineWidth = 2; rr(qx, qy, qs + 2 * pad, qs + 2 * pad, 18); x.stroke();
+    x.fillStyle = '#000'; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect(qx + pad + k * cs, qy + pad + r * cs, cs, cs);
+    const bank = (BANKS.find(b => b[0] === CFG.bankBin) || [, ''])[1];
+    const colX = qx + qs + 2 * pad + 40, colW = cardX + cardW - 34 - colX; let ty = qy + 30;
+    const tl = (k, v, b) => { x.textAlign = 'left'; x.font = sys('400', 26); x.fillStyle = MUTE; x.fillText(k, colX, ty); ty += 40; x.fillStyle = INK; x.fillText(fit(v, sz => sys(b ? '700' : '600', sz), 32, 20, colW), colX, ty); ty += 52; };
+    tl('Ngân hàng', bank); tl('Số tài khoản', CFG.bankAcc, 1); tl('Chủ tài khoản', (CFG.bankName || '').toUpperCase()); tl('Nội dung chuyển khoản', d.info);
+    const sep = y + 34 + body + 34, hy = sep + 50; x.fillStyle = LINE; x.fillRect(cardX + 34, sep, cardW - 68, 1.5);
+    x.textAlign = 'center'; x.fillStyle = MUTE; x.fillText(fit('Quét mã bằng app ngân hàng – số tiền và nội dung đã điền sẵn', sz => sys('400', sz), 25, 18, cardW - 68), W / 2, hy);
+    y += ph + 30;
+  }
+  // ---- chân thẻ
+  y += 30; x.textAlign = 'center'; x.fillStyle = PC;
+  if (CFG.msg) { x.fillText(fit(CFG.msg, sz => sys('italic 500', sz), 32, 20, W - 2 * P), W / 2, y); }
+  const H = y + 120;
+  const foot = (top, amp, col, a) => { x.save(); x.globalAlpha = a; x.fillStyle = col; x.beginPath(); x.moveTo(0, top + amp); x.bezierCurveTo(W * .3, top - amp, W * .6, top + amp * 1.6, W, top - amp * .2); x.lineTo(W, H); x.lineTo(0, H); x.closePath(); x.fill(); x.restore(); };
+  foot(H - 60, 18, PL, .25); foot(H - 40, 14, PC, .18);
+  const out = document.createElement('canvas'); out.width = W; out.height = H; out.getContext('2d').drawImage(c, 0, 0);
+  return out;
+}
 async function makeReminder(memberId) {
   try { await Promise.race([Promise.all([fontCss(CFG.fontName, 1, 40), fontCss(CFG.fontSlogan, 0, 24)].map(f => document.fonts.load(f, (CFG.studio || '') + (CFG.slogan || '') + 'ĐƯỜăâêôơư'))), new Promise(r => setTimeout(r, 2500))]); } catch (e) { }
   const m = byId('members', memberId), s = memberState(m);
@@ -1360,65 +1479,27 @@ async function makeReminder(memberId) {
   const first = !lc; // học viên mới, chưa có kỳ nào
   const nextStart = s.newFrom || (m.joinDate && m.joinDate > today() ? m.joinDate : today());
   const nextEnd = effCard({ id: '_n', memberId, start: nextStart, ...nrule }, true).end;
-  const W = 900, P = 50, c = document.createElement('canvas'), x = c.getContext('2d');
-  const hasQR = CFG.bankBin && CFG.bankAcc && window.qrcode;
-  c.width = W; c.height = 2400;
-  x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height);
-  const PC = CFG.color || '#2e7d32'; x.fillStyle = PC; x.fillRect(0, 0, W, 150);
-  const freeLogo = CFG.logoShape === 'free' && (CFG.logoRaw || CFG.logo);
-  const logoData = freeLogo ? await loadPhoto(CFG.logoRaw || CFG.logo) : CFG.logo ? await loadPhoto(CFG.logo) : null;
-  if (logoData) { const im = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = logoData; }); if (im) {
-    if (freeLogo) { const k = Math.min(110 / im.width, 120 / im.height); x.drawImage(im, P + 50 - im.width * k / 2, 75 - im.height * k / 2, im.width * k, im.height * k); }
-    else { x.save(); x.beginPath(); x.arc(P + 50, 75, 52, 0, 7); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, P + 50 - 48, 75 - 48, 96, 96); x.restore(); } } }
-  const font = (w, sz) => w + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, sans-serif';
-  x.fillStyle = '#fff'; x.textAlign = 'center';
-  x.font = fontCss(CFG.fontName, 1, 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
-  x.font = CFG.slogan ? fontCss(CFG.fontSlogan, 0, 24) : font('italic 400', 24); x.fillText((CFG.slogan || [CFG.address, CFG.phone].filter(Boolean).join(' · ')).slice(0, 60), W / 2, 112);
-  let y = 225; x.fillStyle = '#1f2a24'; const ttl = (CFG.slipTitle || SLIP_DEF).toUpperCase(); let tz = 44; x.font = font('800', tz);
-  while (tz > 26 && x.measureText(ttl).width > W - 2 * P) { tz -= 2; x.font = font('800', tz); }
-  x.fillText(ttl, W / 2, y);
-  x.font = font('400', 24); x.fillStyle = '#6b766f'; x.fillText('Ngày ' + fd(today()), W / 2, y + 40);
-  y += 100; x.textAlign = 'left';
-  const line = (k, v, bold, color) => { x.font = font('400', 30); x.fillStyle = '#6b766f'; x.fillText(k, P, y); x.textAlign = 'right'; x.font = font(bold ? '700' : '500', 30); x.fillStyle = color || '#1f2a24'; x.fillText(v, W - P, y); x.textAlign = 'left'; y += 22; x.strokeStyle = '#e6e2d9'; x.setLineDash([6, 6]); x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke(); x.setLineDash([]); y += 48; };
-  line('Học viên', m.name, 1);
-  if (cls) line('Ca tập', cls.name.slice(0, 34));
+  // dữ liệu cho thẻ (chỉ đọc, không ghi gì vào sổ sách)
+  const info = noAccent('HP ' + m.name).replace(/[^A-Za-z0-9 ]/g, '').toUpperCase().slice(0, 25);
+  const rows = [{ ic: 'user', k: 'Học viên', v: m.name, b: 1 }];
+  if (cls) rows.push({ ic: 'clock', k: 'Ca tập', v: cls.name });
+  let chip = first ? { t: 'Chào mừng học viên mới', c: 'ok' } : null, notes = [];
   if (s.cur) {
     const past = s.info.end < today();
-    line(past ? 'Kỳ trước' : 'Kỳ hiện tại', fd(s.info.start) + ' – ' + fd(s.info.end));
-    if (s.st === 'paused') line('Tình trạng', 'Đang bảo lưu', 0, '#2b6cb0');
-    else if (!past) line('Còn lại', s.info.daysLeft === 0 ? 'Hết kỳ hôm nay' : s.info.daysLeft + ' ngày', 0, '#b7791f');
-    const notes = s.info.notes.filter(n => !/^Tặng/.test(n));
-    if (notes.length) {
-      x.font = font('500', 26); x.fillStyle = '#2b6cb0';
-      notes.forEach(n => { x.fillText('• ' + n.slice(0, 60), P, y - 14); y += 40; });
-      y += 20;
-    }
+    rows.push({ ic: 'hist', k: past ? 'Kỳ trước' : 'Kỳ hiện tại', v: fd(s.info.start) + ' – ' + fd(s.info.end) });
+    if (s.st === 'paused') chip = { t: 'Đang bảo lưu', c: 'info' };
+    else if (!past) chip = { t: s.info.daysLeft === 0 ? 'Kỳ hiện tại kết thúc hôm nay' : 'Còn ' + s.info.daysLeft + ' ngày đến kỳ mới', c: 'warn' };
+    else if (s.st === 'expired') chip = { t: 'Kỳ mới đang chờ thanh toán', c: 'warn' };
+    notes = s.info.notes.filter(n => !/^Tặng/.test(n));
   }
-  if (nextEnd) line(first ? 'Kỳ đầu tiên' : 'Kỳ mới', fd(nextStart) + ' – ' + fd(nextEnd), 1);
-  line('Hình thức', ruleText(nrule).slice(0, 36));
+  if (nextEnd) rows.push({ ic: 'cal', k: first ? 'Kỳ đầu tiên' : 'Kỳ mới', v: fd(nextStart) + ' – ' + fd(nextEnd), b: 1 });
+  rows.push({ ic: 'repeat', k: 'Hình thức', v: ruleText(nrule) });
   const extra = debt || credit;
-  if (extra) line(first ? 'Học phí kỳ đầu' : 'Học phí kỳ mới', money(fee));
-  if (debt) line('Nợ kỳ trước', money(debt), 0, '#c0392b');
-  if (credit) line('Trừ tiền bảo lưu', '-' + money(credit), 0, '#2f855a');
-  x.fillStyle = hexMix(PC, '#ffffff', .86); x.fillRect(P - 10, y - 46, W - 2 * P + 20, 76);
-  x.font = font('700', 34); x.fillStyle = '#1f2a24'; x.fillText(extra ? 'TỔNG CỘNG' : first ? 'HỌC PHÍ KỲ ĐẦU' : 'HỌC PHÍ KỲ MỚI', P + 10, y + 4);
-  x.textAlign = 'right'; x.fillStyle = PC; x.font = font('800', 40); x.fillText(money(total), W - P - 10, y + 6); x.textAlign = 'left';
-  y += 90;
-  if (hasQR) {
-    const info = noAccent('HP ' + m.name).replace(/[^A-Za-z0-9 ]/g, '').toUpperCase().slice(0, 25);
-    const q = qrcode(0, 'M'); q.addData(vietqr(CFG.bankBin, CFG.bankAcc, total, info)); q.make();
-    const n = q.getModuleCount(), size = 300, cs = size / n, qx = P, qy = y + 10;
-    x.fillStyle = '#000'; for (let r = 0; r < n; r++) for (let cc = 0; cc < n; cc++) if (q.isDark(r, cc)) x.fillRect(qx + cc * cs, qy + r * cs, Math.ceil(cs), Math.ceil(cs));
-    const bank = (BANKS.find(b => b[0] === CFG.bankBin) || [, ''])[1];
-    let ty = qy + 30, tx = qx + size + 36;
-    const tl = (k, v, b) => { x.font = font('400', 24); x.fillStyle = '#6b766f'; x.fillText(k, tx, ty); ty += 36; x.font = font(b ? '700' : '600', 30); x.fillStyle = '#1f2a24'; x.fillText(v, tx, ty); ty += 50; };
-    tl('Ngân hàng', bank); tl('Số tài khoản', CFG.bankAcc, 1); tl('Chủ tài khoản', (CFG.bankName || '').toUpperCase()); tl('Nội dung chuyển khoản', info);
-    y = Math.max(qy + size, ty - 20) + 40;
-    x.font = font('400', 22); x.fillStyle = '#6b766f'; x.fillText('Quét mã bằng app ngân hàng – số tiền và nội dung đã điền sẵn', P, y); y += 30;
-  }
-  y += 30; x.textAlign = 'center'; x.font = font('italic 400', 26); x.fillStyle = PC; x.fillText(CFG.msg || '', W / 2, y);
-  // cắt chiều cao thừa
-  const h = y + 50, c2 = document.createElement('canvas'); c2.width = W; c2.height = h; c2.getContext('2d').drawImage(c, 0, 0);
+  if (extra) rows.push({ ic: 'tag', k: first ? 'Học phí kỳ đầu' : 'Học phí kỳ mới', v: money(fee) });
+  if (debt) rows.push({ ic: 'tag', k: 'Nợ kỳ trước', v: money(debt), col: '#c0392b' });
+  if (credit) rows.push({ ic: 'tag', k: 'Trừ tiền bảo lưu', v: '-' + money(credit), col: '#2f855a' });
+  const qrText = CFG.bankBin && CFG.bankAcc && window.qrcode ? vietqr(CFG.bankBin, CFG.bankAcc, total, info) : '';
+  const c2 = await drawSlip({ rows, notes, chip, feeLabel: extra ? 'TỔNG CỘNG' : first ? 'HỌC PHÍ KỲ ĐẦU' : 'HỌC PHÍ KỲ MỚI', total, qrText, info });
   const url = c2.toDataURL('image/png');
   window._remBlob = await new Promise(r => c2.toBlob(r, 'image/png'));
   window._remName = noAccent(CFG.slipTitle || SLIP_DEF).replace(/\s+/g, '-').replace(/[^\w-]/g, '') + '_' + noAccent(m.name).replace(/\s+/g, '-') + '.png';
