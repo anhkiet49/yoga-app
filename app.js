@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '2.0.0';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -1190,7 +1190,7 @@ VIEWS.sync = () => topBar('Đồng bộ Google', 1) + `<main>
   <label class="f" style="margin-top:0"><span>Địa chỉ ứng dụng web (Apps Script)</span><input id="y_url" value="${esc(CFG.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
   <label class="f"><span>Mật khẩu đồng bộ (dòng MAT_KHAU trong Code.gs)</span><input id="y_key" type="password" value="${esc(CFG.key)}"></label>
   <div class="btns"><button class="btn" onclick="App.saveSync()">Lưu & đồng bộ ngay</button></div></div>
-  ${CFG.scriptUrl ? `<div class="card"><div class="kv"><span>Trạng thái</span><b>${syncState === 'err' ? 'Lỗi' : syncState === 'ok' ? 'Tốt' : '—'}</b></div><div class="kv"><span>Lần đồng bộ cuối</span><b>${META.lastSync ? new Date(META.lastSync).toLocaleString('vi-VN') : 'chưa'}</b></div><div class="kv"><span>Thay đổi đang chờ</span><b>${pendingCount()}</b></div><div class="kv"><span>Mã đồng bộ</span><b style="color:${(META.serverVer || 0) < NEED_SERVER ? 'var(--bad)' : 'inherit'}">bản ${META.serverVer || 'cũ'}${(META.serverVer || 0) < NEED_SERVER ? ' – cần cập nhật lên bản ' + NEED_SERVER : ''}</b></div>${syncMsg ? `<div class="note" style="color:var(--bad)">${esc(syncMsg)}</div>` : ''}
+  ${CFG.scriptUrl ? `<div class="card"><div class="kv"><span>Trạng thái</span><b>${syncState === 'err' ? 'Lỗi' : syncState === 'ok' ? 'Tốt' : '—'}</b></div><div class="kv"><span>Lần đồng bộ cuối</span><b>${META.lastSync ? new Date(META.lastSync).toLocaleString('vi-VN') : 'chưa'}</b></div><div class="kv"><span>Thay đổi đang chờ</span><b>${pendingCount()}</b></div><div class="btns"><button class="btn line" onclick="App.copyText(App.connCode(), this)">Chép mã kết nối cho máy khác</button></div><div class="note" style="margin-top:4px">Gửi mã này qua Zalo cho máy mới (nhân viên, điện thoại thứ 2) → mở app → Dán mã kết nối. Giữ kín: ai có mã đều xem và sửa được dữ liệu.</div><div class="kv"><span>Mã đồng bộ</span><b style="color:${(META.serverVer || 0) < NEED_SERVER ? 'var(--bad)' : 'inherit'}">bản ${META.serverVer || 'cũ'}${(META.serverVer || 0) < NEED_SERVER ? ' – cần cập nhật lên bản ' + NEED_SERVER : ''}</b></div>${syncMsg ? `<div class="note" style="color:var(--bad)">${esc(syncMsg)}</div>` : ''}
   <div class="btns"><button class="btn line" onclick="App.syncNow(1)">Đồng bộ ngay</button></div></div>` : ''}
   </main>`;
 async function saveSync() {
@@ -1555,10 +1555,45 @@ function lockScreen(html) { const l = $('#lock'); l.innerHTML = '<div class="box
 function hideLock() { $('#lock').classList.remove('show'); $('#lock').innerHTML = ''; }
 const isLocked = () => $('#lock').classList.contains('show');
 
+/* ----- Mã kết nối: gộp địa chỉ đồng bộ + mật khẩu thành 1 chuỗi để cài máy mới nhanh ----- */
+function makeCode(u, k) { return 'YOGA1.' + btoa(unescape(encodeURIComponent(JSON.stringify({ u, k })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function parseCode(t) {
+  t = String(t || '').trim(); const m = t.match(/YOGA1\.([A-Za-z0-9_-]+)/); if (!m) return null;
+  try { let b = m[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '=';
+    const o = JSON.parse(decodeURIComponent(escape(atob(b)))); return o && /^https:\/\/script\.google\.com\/.+\/exec$/.test(o.u) && o.k ? o : null; } catch (e) { return null; }
+}
+let PEND_CODE = '';
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent), isStandalone = () => !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+function codeInput() {
+  const o = parseCode(fv('l_code')); if (!o) { if (fv('l_code')) $('#l_err').textContent = 'Mã kết nối chưa đúng – hãy chép lại đầy đủ (bắt đầu bằng YOGA1.)'; return; }
+  $('#l_err').textContent = ''; $('#l_url').value = o.u; $('#l_key').value = o.k; doLogin();
+}
+async function pasteCode() {
+  try { const t = await navigator.clipboard.readText(); $('#l_code').value = t; codeInput(); }
+  catch (e) { $('#l_err').textContent = 'Không đọc được bộ nhớ tạm: nhấn giữ vào ô Mã kết nối rồi chọn Dán.'; }
+}
+async function copyText(t, btn) {
+  try { await navigator.clipboard.writeText(t); if (btn) btn.textContent = 'Đã chép ✓'; toast('Đã chép mã kết nối'); }
+  catch (e) { prompt('Chép mã kết nối:', t); }
+}
+// mở từ mã QR trên Safari iPhone: hướng dẫn thêm vào màn hình chính rồi dán mã
+function showInstallHelp(code) {
+  lockScreen(`<h1>Cài app phòng tập</h1><p>Đã nhận <b>mã kết nối</b>. Làm 3 bước:</p>
+  <ol style="text-align:left;line-height:1.6;padding-left:22px;margin:8px 0 14px">
+  <li>Bấm <b>Chép mã kết nối</b> bên dưới.</li>
+  <li>Bấm nút <b>Chia sẻ</b> <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;color:#007aff"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg> của Safari → <b>Thêm vào Màn hình chính</b> → <b>Thêm</b>.</li>
+  <li>Mở app vừa thêm trên màn hình chính → bấm <b>Dán mã kết nối</b>.</li></ol>
+  <button class="btn full" onclick="App.copyText('${code}', this)">Chép mã kết nối</button>
+  <button class="link" onclick="App.useHere()">Dùng luôn trên Safari (không cài)</button>`);
+}
+function useHere() { showLogin(); $('#l_code').value = PEND_CODE; codeInput(); }
 function showLogin(err) {
-  lockScreen(`<h1>Đăng nhập phòng tập</h1><p>Nhập địa chỉ và mật khẩu đồng bộ do người cài đặt cung cấp. Dữ liệu phòng tập sẽ tự tải về máy.</p>
+  lockScreen(`<h1>Kết nối phòng tập</h1><p>Dán <b>mã kết nối</b> của phòng tập (lấy trong Google Sheet: menu 🧘 App Yoga, hoặc từ máy đang dùng: Thêm → Đồng bộ). Dữ liệu sẽ tự tải về máy.</p>
+  <label class="f"><span>Mã kết nối</span><textarea id="l_code" rows="3" placeholder="YOGA1.…" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="App.codeInput()"></textarea></label>
+  <button class="btn line full" onclick="App.pasteCode()">Dán mã kết nối</button>
+  <details style="margin-top:10px;text-align:left"><summary style="color:var(--mute);font-size:14px">Nhập địa chỉ và mật khẩu thủ công</summary>
   <label class="f"><span>Địa chỉ đồng bộ</span><input id="l_url" value="${esc(CFG.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off"></label>
-  <label class="f"><span>Mật khẩu đồng bộ</span><input id="l_key" type="password" autocapitalize="off" autocorrect="off"></label>
+  <label class="f"><span>Mật khẩu đồng bộ</span><input id="l_key" type="password" autocapitalize="off" autocorrect="off"></label></details>
   <div class="err" id="l_err">${esc(err || '')}</div>
   <button class="btn full" id="l_btn" onclick="App.doLogin()">Đăng nhập</button>
   <button class="link" onclick="App.localMode()">Dùng không đồng bộ (chỉ lưu trên máy này)</button>`);
@@ -1686,7 +1721,12 @@ async function init() {
   applyBrand();
   if (META.setupDone === undefined) META.setupDone = (!fresh && (CFG.scriptUrl || S.members.length)) ? 1 : 0;
   render();
-  if (!META.setupDone) showLogin();
+  PEND_CODE = new URLSearchParams(location.search).get('c') || '';
+  if (PEND_CODE) history.replaceState(null, '', location.pathname); // không để mã nằm trên thanh địa chỉ
+  if (!META.setupDone) {
+    if (PEND_CODE && parseCode(PEND_CODE)) { if (isIOS && !isStandalone()) showInstallHelp(PEND_CODE); else useHere(); }
+    else showLogin();
+  }
   else if (!META.pinHash) showPinSetup();
   else lockApp();
   syncNow();
@@ -1699,7 +1739,7 @@ async function init() {
 }
 
 window.App = {
-  previewColor, pickLogo, clearLogo, logoPreview, fontPreview, quitForm, cancelQuit, returnForm,
+  previewColor, pickLogo, clearLogo, logoPreview, fontPreview, codeInput, pasteCode, copyText, useHere, connCode: () => makeCode(CFG.scriptUrl, CFG.key), quitForm, cancelQuit, returnForm,
   cardClass, segPick, classCycle,
   offForm, offCalc, freezeForm, freezeCalc, endFreeze, planUnit,
   doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
