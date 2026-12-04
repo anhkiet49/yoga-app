@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.7.8';
+const APP_VERSION = '1.7.9';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -13,7 +13,7 @@ const DEF_CFG = {
   slogan: 'Sức khoẻ - Tâm an - Trí tuệ minh', color: '#2e7d32', logo: ''
 };
 // các thiết lập dùng chung cho mọi máy của phòng (đồng bộ qua bảng CaiDat)
-const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'logoRaw', 'logoShape', 'fontName', 'fontSlogan', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
+const SHARED_KEYS = ['studio', 'slogan', 'color', 'logo', 'logoRaw', 'logoShape', 'fontName', 'fontSlogan', 'slipTitle', 'owner', 'address', 'location', 'mst', 'phone', 'bankBin', 'bankAcc', 'bankName', 'remindDays', 'remindSessions', 'msg'];
 const THEMES = [['#2e7d32', 'Xanh lá'], ['#0f766e', 'Xanh ngọc'], ['#1d4ed8', 'Xanh dương'], ['#6d28d9', 'Tím'], ['#be185d', 'Hồng'], ['#c2410c', 'Cam đất'], ['#7c5a3a', 'Nâu trầm'], ['#334155', 'Xám than']];
 function hexMix(hex, to, t) { const a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16); const c = [16, 8, 0].map(sh => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); }
 function applyBrand() {
@@ -1145,6 +1145,9 @@ VIEWS.settings = () => topBar('Thông tin phòng tập', 1) + `<main>
   <label class="f"><span>Tên chủ tài khoản</span><input id="s_bname" value="${esc(CFG.bankName)}" placeholder="VIẾT HOA KHÔNG DẤU"></label></div>
   <div class="sec">Nhắc học phí</div>
   <div class="card"><div class="row"><label class="f" style="margin-top:0"><span>Nhắc trước (ngày)</span><input id="s_rd" inputmode="numeric" value="${num(CFG.remindDays)}"></label><label class="f" style="margin-top:0"><span>Khi còn (buổi)</span><input id="s_rs" inputmode="numeric" value="${num(CFG.remindSessions)}"></label></div>
+  <label class="f"><span>Tiêu đề phiếu gửi học viên</span><input id="s_slip" list="slipList" value="${esc(CFG.slipTitle || '')}" placeholder="${SLIP_DEF}"></label>
+  <datalist id="slipList">${SLIP_TITLES.map(t => `<option value="${t}">`).join('')}</datalist>
+  <div class="note" style="margin:4px 0 0">Bấm vào ô để chọn gợi ý hoặc tự gõ. Để trống = “${SLIP_DEF}”.</div>
   <label class="f"><span>Lời nhắn cuối phiếu</span><input id="s_msg" value="${esc(CFG.msg)}"></label></div>
   <div class="note">Các thông tin này dùng chung cho mọi máy của phòng tập.</div>
   <div class="btns"><button class="btn" onclick="App.saveSettings()">Lưu thông tin</button></div></main>`;
@@ -1173,7 +1176,7 @@ async function saveSettings() {
   if (pendingLogo !== undefined) { CFG.logo = pendingLogo.circle; CFG.logoRaw = pendingLogo.raw; }
   CFG.logoShape = segVal('s_shape') || CFG.logoShape || 'circle';
   pendingColor = null; pendingLogo = undefined;
-  Object.assign(CFG, { studio: fv('s_studio') || 'Phòng tập Yoga', slogan: fv('s_slogan'), fontName: fv('s_fname'), fontSlogan: fv('s_fslo'), hkdName: fv('s_hkd'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg') });
+  Object.assign(CFG, { studio: fv('s_studio') || 'Phòng tập Yoga', slogan: fv('s_slogan'), fontName: fv('s_fname'), fontSlogan: fv('s_fslo'), hkdName: fv('s_hkd'), owner: fv('s_owner'), mst: fv('s_mst'), address: fv('s_addr'), location: fv('s_loc'), phone: fv('s_phone'), bankBin: fv('s_bin'), bankAcc: fv('s_acc').replace(/\s/g, ''), bankName: fv('s_bname'), remindDays: num(fv('s_rd')), remindSessions: num(fv('s_rs')), msg: fv('s_msg'), slipTitle: fv('s_slip').trim() });
   await IDB.put('meta', CFG);
   const b = { ...(byId('settings', 'brand') || {}), id: 'brand', deleted: 0 };
   SHARED_KEYS.forEach(k => b[k] = CFG[k] ?? ''); b.hkdName = CFG.hkdName || '';
@@ -1326,6 +1329,8 @@ async function shareFile(blob, name) {
 }
 
 /* ----- Phiếu nhắc học phí (ảnh) ----- */
+const SLIP_DEF = 'GIA HẠN KỲ TẬP';
+const SLIP_TITLES = ['GIA HẠN KỲ TẬP', 'THÔNG TIN KỲ TẬP MỚI', 'THÔNG TIN HỌC PHÍ', 'HÀNH TRÌNH TẬP LUYỆN', 'PHIẾU NHẮC HỌC PHÍ'];
 function tlv(id, v) { return id + String(v.length).padStart(2, '0') + v; }
 function crc16(s) { let c = 0xFFFF; for (let i = 0; i < s.length; i++) { c ^= s.charCodeAt(i) << 8; for (let j = 0; j < 8; j++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c.toString(16).toUpperCase().padStart(4, '0'); }
 function vietqr(bin, acc, amount, info) {
@@ -1368,7 +1373,9 @@ async function makeReminder(memberId) {
   x.fillStyle = '#fff'; x.textAlign = 'center';
   x.font = fontCss(CFG.fontName, 1, 40); x.fillText(CFG.studio || 'Phòng tập Yoga', W / 2, 68);
   x.font = CFG.slogan ? fontCss(CFG.fontSlogan, 0, 24) : font('italic 400', 24); x.fillText((CFG.slogan || [CFG.address, CFG.phone].filter(Boolean).join(' · ')).slice(0, 60), W / 2, 112);
-  let y = 225; x.fillStyle = '#1f2a24'; x.font = font('800', 44); x.fillText('PHIẾU NHẮC HỌC PHÍ', W / 2, y);
+  let y = 225; x.fillStyle = '#1f2a24'; const ttl = (CFG.slipTitle || SLIP_DEF).toUpperCase(); let tz = 44; x.font = font('800', tz);
+  while (tz > 26 && x.measureText(ttl).width > W - 2 * P) { tz -= 2; x.font = font('800', tz); }
+  x.fillText(ttl, W / 2, y);
   x.font = font('400', 24); x.fillStyle = '#6b766f'; x.fillText('Ngày ' + fd(today()), W / 2, y + 40);
   y += 100; x.textAlign = 'left';
   const line = (k, v, bold, color) => { x.font = font('400', 30); x.fillStyle = '#6b766f'; x.fillText(k, P, y); x.textAlign = 'right'; x.font = font(bold ? '700' : '500', 30); x.fillStyle = color || '#1f2a24'; x.fillText(v, W - P, y); x.textAlign = 'left'; y += 22; x.strokeStyle = '#e6e2d9'; x.setLineDash([6, 6]); x.beginPath(); x.moveTo(P, y); x.lineTo(W - P, y); x.stroke(); x.setLineDash([]); y += 48; };
@@ -1413,7 +1420,7 @@ async function makeReminder(memberId) {
   const h = y + 50, c2 = document.createElement('canvas'); c2.width = W; c2.height = h; c2.getContext('2d').drawImage(c, 0, 0);
   const url = c2.toDataURL('image/png');
   window._remBlob = await new Promise(r => c2.toBlob(r, 'image/png'));
-  window._remName = 'Nhac-hoc-phi_' + noAccent(m.name).replace(/\s+/g, '-') + '.png';
+  window._remName = noAccent(CFG.slipTitle || SLIP_DEF).replace(/\s+/g, '-').replace(/[^\w-]/g, '') + '_' + noAccent(m.name).replace(/\s+/g, '-') + '.png';
   const text = `Chào ${m.name}, ${CFG.studio || 'phòng tập'} gửi bạn thông tin học phí kỳ mới${nextEnd ? ' (' + fd(nextStart) + ' – ' + fd(nextEnd) + ')' : ''}${cls ? ', ' + cls.name : ''}: ${money(total)}. ${CFG.msg || ''}`.trim();
   window._remText = text;
   $('#n_out').innerHTML = `<div class="sec">Phiếu đã tạo</div><img class="phieu" src="${url}">
