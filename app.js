@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -1357,7 +1357,8 @@ async function makeReminder(memberId) {
   const nrule = lc && lc.unit ? { ...planRule(lc), bonusMonths: 0, bonusDays: 0, qty: lc.unit === 'month' && num(lc.bonusMonths) ? 1 : planRule(lc).qty } : classRule(cls);
   const planName = (cls ? cls.name + ' · ' : '') + ruleText(nrule);
   const fee = num(fv('n_fee')), debt = num(fv('n_debt')), credit = num(fv('n_credit')), total = Math.max(0, fee + debt - credit);
-  const nextStart = s.newFrom || today();
+  const first = !lc; // học viên mới, chưa có kỳ nào
+  const nextStart = s.newFrom || (m.joinDate && m.joinDate > today() ? m.joinDate : today());
   const nextEnd = effCard({ id: '_n', memberId, start: nextStart, ...nrule }, true).end;
   const W = 900, P = 50, c = document.createElement('canvas'), x = c.getContext('2d');
   const hasQR = CFG.bankBin && CFG.bankAcc && window.qrcode;
@@ -1393,14 +1394,14 @@ async function makeReminder(memberId) {
       y += 20;
     }
   }
-  if (nextEnd) line('Kỳ mới', fd(nextStart) + ' – ' + fd(nextEnd), 1);
+  if (nextEnd) line(first ? 'Kỳ đầu tiên' : 'Kỳ mới', fd(nextStart) + ' – ' + fd(nextEnd), 1);
   line('Hình thức', ruleText(nrule).slice(0, 36));
   const extra = debt || credit;
-  if (extra) line('Học phí kỳ mới', money(fee));
+  if (extra) line(first ? 'Học phí kỳ đầu' : 'Học phí kỳ mới', money(fee));
   if (debt) line('Nợ kỳ trước', money(debt), 0, '#c0392b');
   if (credit) line('Trừ tiền bảo lưu', '-' + money(credit), 0, '#2f855a');
   x.fillStyle = hexMix(PC, '#ffffff', .86); x.fillRect(P - 10, y - 46, W - 2 * P + 20, 76);
-  x.font = font('700', 34); x.fillStyle = '#1f2a24'; x.fillText(extra ? 'TỔNG CỘNG' : 'HỌC PHÍ KỲ MỚI', P + 10, y + 4);
+  x.font = font('700', 34); x.fillStyle = '#1f2a24'; x.fillText(extra ? 'TỔNG CỘNG' : first ? 'HỌC PHÍ KỲ ĐẦU' : 'HỌC PHÍ KỲ MỚI', P + 10, y + 4);
   x.textAlign = 'right'; x.fillStyle = PC; x.font = font('800', 40); x.fillText(money(total), W - P - 10, y + 6); x.textAlign = 'left';
   y += 90;
   if (hasQR) {
@@ -1421,7 +1422,7 @@ async function makeReminder(memberId) {
   const url = c2.toDataURL('image/png');
   window._remBlob = await new Promise(r => c2.toBlob(r, 'image/png'));
   window._remName = noAccent(CFG.slipTitle || SLIP_DEF).replace(/\s+/g, '-').replace(/[^\w-]/g, '') + '_' + noAccent(m.name).replace(/\s+/g, '-') + '.png';
-  const text = `Chào ${m.name}, ${CFG.studio || 'phòng tập'} gửi bạn thông tin học phí kỳ mới${nextEnd ? ' (' + fd(nextStart) + ' – ' + fd(nextEnd) + ')' : ''}${cls ? ', ' + cls.name : ''}: ${money(total)}. ${CFG.msg || ''}`.trim();
+  const text = `Chào ${m.name}, ${CFG.studio || 'phòng tập'} ${first ? 'chào mừng bạn đến với phòng tập! Thông tin kỳ tập đầu tiên' : 'gửi bạn thông tin học phí kỳ mới'}${nextEnd ? ' (' + fd(nextStart) + ' – ' + fd(nextEnd) + ')' : ''}${cls ? ', ' + cls.name : ''}: ${money(total)}. ${CFG.msg || ''}`.trim();
   window._remText = text;
   $('#n_out').innerHTML = `<div class="sec">Phiếu đã tạo</div><img class="phieu" src="${url}">
   <div class="note">Nhấn giữ ảnh để lưu hoặc dùng nút Chia sẻ (Zalo, Messenger…).</div>
