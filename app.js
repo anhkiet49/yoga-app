@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -672,7 +672,7 @@ VIEWS.members = () => {
     .sort((a, b) => a.m.name.localeCompare(b.m.name, 'vi'));
   const chips = [['all', 'Tất cả'], ['active', 'Đang tập'], ['soon', 'Sắp hết'], ['expired', 'Chưa đóng kỳ mới'], ['paused', 'Bảo lưu'], ['debt', 'Còn nợ'], ['off', 'Đã nghỉ']];
   return topBar('Học viên') + `<main>
-  <input placeholder="🔍 Tìm tên hoặc số điện thoại" value="${esc(UI.memQ)}" oninput="App.memSearch(this.value)">
+  <input type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="🔍 Tìm tên hoặc số điện thoại" value="${esc(UI.memQ)}" oninput="App.memSearch(this.value)">
   <div class="chips">${chips.map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" onclick="App.memFilter('${k}')">${l} ${cnt[k]}</button>`).join('')}</div>
   <div class="list" id="memlist">${list.map(({ m, s }) => `<div class="item" onclick="App.push('member','${m.id}')">${avatar(m)}<div class="t"><b>${esc(m.name)}</b><small>${isOff(m) ? '<span class="tag gray">Đã nghỉ' + (m.quitDate ? ' từ ' + fd(m.quitDate) : '') + '</span>' + (s.debt > 0 ? ' <span class="tag bad">nợ ' + money(s.debt) + '</span>' : '') : statusText(s) + (quitting(m) ? ' <span class="tag gray">nghỉ từ ' + fd(m.quitDate) + '</span>' : '')}</small></div><span style="color:var(--mute)">›</span></div>`).join('') || '<div class="empty">Không có học viên</div>'}</div>
   </main><button class="fab" onclick="App.memberForm()">+</button>`;
@@ -1750,7 +1750,9 @@ window.App = {
   syncInfo: () => push('sync'),
   _dbg: { S, save, byId, toggleAtt, meta: () => META, nextReceipt },
   _t: { cardInfo, memberState, remindList, isOff, suggestPrice, effCard, pending: () => pendingCount() },
-  memSearch: q => { UI.memQ = q; const pos = document.activeElement; render(); const i = document.querySelector('main input'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length); } },
+  // chỉ vẽ lại danh sách + bộ lọc, giữ nguyên ô tìm kiếm để bàn phím iPhone không bị đổi về chữ sau mỗi phím
+  memSearch: q => { UI.memQ = q; const t = document.createElement('div'); t.innerHTML = VIEWS.members();
+    ['#memlist', '.chips'].forEach(sel => { const n = t.querySelector(sel), o = document.querySelector('main ' + sel); if (n && o) o.innerHTML = n.innerHTML; }); hydrate(); },
   memFilter: f => { UI.memFilter = f; render(); },
   moneyTab: t => { UI.moneyTab = t; render(); },
   shiftMonth: n => { UI.month = addMonths(UI.month + '-01', n).slice(0, 7); render(); },
