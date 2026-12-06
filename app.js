@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -1643,6 +1643,7 @@ function lockApp() {
   <div class="err" id="u_err"></div>
   ${META.faceCred ? `<button class="btn full" style="margin-top:14px" onclick="App.faceUnlock()">${FACE_ICON} Mở bằng Face ID</button>` : ''}
   <button class="link" onclick="App.forgotPin()">Quên mã PIN?</button>`);
+  if (META.faceCred) setTimeout(() => faceUnlock(true), 350); // tự hiện bảng Face ID khi mở app
 }
 /* ----- Face ID / Touch ID: mã khoá (passkey) của iPhone, chỉ dùng để mở khoá app trên máy này ----- */
 const FACE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="vertical-align:-4px;margin-right:6px"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.7 1.3 4.3 1.3 6 0"/></svg>';
@@ -1659,7 +1660,7 @@ async function faceEnable() {
   try {
     const cred = await navigator.credentials.create({ publicKey: {
       rp: { name: 'App Yoga', id: location.hostname },
-      user: { id: rnd(16), name: (CFG.studio || 'Phòng tập Yoga') + ' – máy này', displayName: CFG.studio || 'Phòng tập Yoga' },
+      user: { id: rnd(16), name: CFG.studio || 'Phòng tập Yoga', displayName: CFG.studio || 'Phòng tập Yoga' },
       challenge: rnd(32), timeout: 60000,
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
@@ -1670,15 +1671,18 @@ async function faceEnable() {
   } catch (e) { toast(e.name === 'NotAllowedError' ? 'Đã huỷ bật Face ID' : 'Không bật được Face ID: ' + e.message); }
 }
 async function faceDisable() { delete META.faceCred; await IDB.put('meta', META); toast('Đã tắt Face ID – mở app bằng mã PIN'); securityForm(); }
-async function faceUnlock() {
-  if (!META.faceCred) return;
+let faceBusy = false;
+async function faceUnlock(auto) {
+  if (!META.faceCred || faceBusy || !$('#lock').classList.contains('show')) return;
+  faceBusy = true;
   try {
     const a = await navigator.credentials.get({ publicKey: {
       challenge: rnd(32), timeout: 60000, rpId: location.hostname, userVerification: 'required',
       allowCredentials: [{ type: 'public-key', id: unb64u(META.faceCred), transports: ['internal', 'hybrid'] }] } });
     if (a && b64u(a.rawId) === META.faceCred && uvOk(a.response.authenticatorData)) { pinFails = 0; hideLock(); IX = null; render(); syncNow(); return; }
     $('#u_err').textContent = 'Face ID chưa xác minh được – nhập mã PIN';
-  } catch (e) { const el = $('#u_err'); if (el) el.textContent = e.name === 'NotAllowedError' ? 'Đã huỷ Face ID – nhập mã PIN hoặc thử lại' : 'Face ID lỗi: ' + e.message + ' – nhập mã PIN'; }
+  } catch (e) { const el = $('#u_err'); if (el && !(auto && e.name === 'NotAllowedError')) el.textContent = e.name === 'NotAllowedError' ? 'Đã huỷ Face ID – nhập mã PIN hoặc thử lại' : 'Face ID lỗi: ' + e.message + ' – nhập mã PIN'; }
+  finally { faceBusy = false; }
 }
 async function tryPin(el) {
   const v = el.value.replace(/\D/g, ''); el.value = v;
