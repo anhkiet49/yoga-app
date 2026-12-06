@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '2.0.2';
+const APP_VERSION = '2.1.0';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -1551,7 +1551,7 @@ async function hashPin(pin, salt) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
-function lockScreen(html) { const l = $('#lock'); l.innerHTML = '<div class="box">' + (CFG.logo ? brandLogo('logo round') : '<img class="logo" src="icon-192.png" alt="">') + html + '</div>'; hydrate(); l.classList.add('show'); const i = l.querySelector('input'); if (i) setTimeout(() => i.focus(), 150); }
+function lockScreen(html) { const l = $('#lock'); l.innerHTML = '<div class="box">' + (CFG.logo ? brandLogo('logo round') : '<img class="logo" src="icon-192.png" alt="">') + html + '</div>'; hydrate(); l.classList.add('show'); const i = l.querySelector('input'); if (i && !l.querySelector('[onclick*=faceUnlock]')) setTimeout(() => i.focus(), 150); } // có Face ID: không bật bàn phím sẵn
 function hideLock() { $('#lock').classList.remove('show'); $('#lock').innerHTML = ''; }
 const isLocked = () => $('#lock').classList.contains('show');
 
@@ -1641,7 +1641,44 @@ function lockApp() {
   lockScreen(`<h1>${esc(CFG.studio || 'Phòng tập Yoga')}</h1><p>Nhập mã PIN để mở app</p>
   <input id="u_pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="${META.pinLen || 6}" autocomplete="off" oninput="App.tryPin(this)">
   <div class="err" id="u_err"></div>
+  ${META.faceCred ? `<button class="btn full" style="margin-top:14px" onclick="App.faceUnlock()">${FACE_ICON} Mở bằng Face ID</button>` : ''}
   <button class="link" onclick="App.forgotPin()">Quên mã PIN?</button>`);
+}
+/* ----- Face ID / Touch ID: mã khoá (passkey) của iPhone, chỉ dùng để mở khoá app trên máy này ----- */
+const FACE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="vertical-align:-4px;margin-right:6px"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.7 1.3 4.3 1.3 6 0"/></svg>';
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function faceAvailable() {
+  try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+}
+// cờ UV (bit 2 của byte thứ 33 trong authenticatorData) = iPhone đã xác minh khuôn mặt / vân tay / mật mã máy
+const uvOk = ad => !!(new Uint8Array(ad)[32] & 4);
+async function faceEnable() {
+  if (!await faceAvailable()) return toast('Máy này chưa hỗ trợ Face ID cho app (cần iPhone bật Face ID/Touch ID và mở app từ màn hình chính)');
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      rp: { name: 'App Yoga', id: location.hostname },
+      user: { id: rnd(16), name: (CFG.studio || 'Phòng tập Yoga') + ' – máy này', displayName: CFG.studio || 'Phòng tập Yoga' },
+      challenge: rnd(32), timeout: 60000,
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      attestation: 'none' } });
+    if (!cred) throw new Error('Không tạo được');
+    META.faceCred = b64u(cred.rawId); await IDB.put('meta', META);
+    toast('Đã bật Face ID'); securityForm();
+  } catch (e) { toast(e.name === 'NotAllowedError' ? 'Đã huỷ bật Face ID' : 'Không bật được Face ID: ' + e.message); }
+}
+async function faceDisable() { delete META.faceCred; await IDB.put('meta', META); toast('Đã tắt Face ID – mở app bằng mã PIN'); securityForm(); }
+async function faceUnlock() {
+  if (!META.faceCred) return;
+  try {
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: rnd(32), timeout: 60000, rpId: location.hostname, userVerification: 'required',
+      allowCredentials: [{ type: 'public-key', id: unb64u(META.faceCred), transports: ['internal', 'hybrid'] }] } });
+    if (a && b64u(a.rawId) === META.faceCred && uvOk(a.response.authenticatorData)) { pinFails = 0; hideLock(); IX = null; render(); syncNow(); return; }
+    $('#u_err').textContent = 'Face ID chưa xác minh được – nhập mã PIN';
+  } catch (e) { const el = $('#u_err'); if (el) el.textContent = e.name === 'NotAllowedError' ? 'Đã huỷ Face ID – nhập mã PIN hoặc thử lại' : 'Face ID lỗi: ' + e.message + ' – nhập mã PIN'; }
 }
 async function tryPin(el) {
   const v = el.value.replace(/\D/g, ''); el.value = v;
@@ -1689,7 +1726,12 @@ function securityForm() {
   openSheet(`<h2>Bảo mật<button onclick="App.closeSheet()">Đóng</button></h2>
   <label class="f"><span>Tự khoá app</span><select id="z_lock" onchange="App.setLockMin(this.value)">${LOCK_OPTS.map(([v, l]) => `<option value="${v}" ${num(META.lockMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
   <div class="btns"><button class="btn line" onclick="App.closeSheet();App.showPinSetup(1)">${META.pinHash ? 'Đổi mã PIN' : 'Tạo mã PIN'}</button></div>
-  <div class="note">Mã PIN chỉ áp dụng cho máy này. Quên mã PIN thì đặt lại bằng mật khẩu đồng bộ.</div>`);
+  <div class="note">Mã PIN chỉ áp dụng cho máy này. Quên mã PIN thì đặt lại bằng mã kết nối của phòng.</div>
+  <h3 style="margin:18px 0 6px">Face ID / Touch ID</h3>
+  ${META.faceCred ? `<div class="note">Đang bật: màn hình khoá có nút <b>Mở bằng Face ID</b>. Mã PIN vẫn dùng được khi cần.</div>
+  <div class="btns"><button class="btn line" onclick="App.faceDisable()">Tắt Face ID</button></div>`
+  : `<div class="note">Mở app bằng khuôn mặt thay vì gõ PIN. iPhone sẽ hỏi lưu “mã khoá” cho app – bấm Tiếp tục và nhìn vào máy.</div>
+  <div class="btns"><button class="btn" ${META.pinHash ? '' : 'disabled'} onclick="App.faceEnable()">${FACE_ICON}Bật Face ID</button></div>${META.pinHash ? '' : '<div class="note">Cần tạo mã PIN trước.</div>'}`}`);
 }
 async function setLockMin(v) { META.lockMin = +v; await IDB.put('meta', META); toast('Đã lưu'); }
 
@@ -1739,7 +1781,7 @@ async function init() {
 }
 
 window.App = {
-  previewColor, pickLogo, clearLogo, logoPreview, fontPreview, codeInput, pasteCode, copyText, useHere, connCode: () => makeCode(CFG.scriptUrl, CFG.key), quitForm, cancelQuit, returnForm,
+  previewColor, pickLogo, clearLogo, logoPreview, fontPreview, faceEnable, faceDisable, faceUnlock, codeInput, pasteCode, copyText, useHere, connCode: () => makeCode(CFG.scriptUrl, CFG.key), quitForm, cancelQuit, returnForm,
   cardClass, segPick, classCycle,
   offForm, offCalc, freezeForm, freezeCalc, endFreeze, planUnit,
   doLogin, localMode, showPinSetup, savePin, lockApp, tryPin, forgotPin, verifyForgot, signOut, securityForm, setLockMin, hideLock,
