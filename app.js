@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Quản lý phòng Yoga — chạy offline, đồng bộ Google Sheets ============ */
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.0.2';
 const NEED_SERVER = 5; // phiên bản mã đồng bộ (Code.gs) mà app cần
 const TABLES = ['members', 'classes', 'plans', 'cards', 'receipts', 'expenses', 'attendance', 'settings', 'offdays'];
 const NUMF = ['perWeek', 'weeks', 'customPrice', 'splitPrice', 'deleted', 'price', 'amount', 'sessions', 'months', 'days', 'capacity', 'active', 'seq', 'qty', 'bonusMonths', 'bonusDays', 'groupPrice', 'creditUsed', 'value', 'done'];
@@ -1658,15 +1658,15 @@ function forgotPin() {
     <button class="btn full red" onclick="App.signOut(true)">Đăng xuất và xoá dữ liệu</button><button class="link" onclick="App.lockApp()">Quay lại</button>`);
     return;
   }
-  lockScreen(`<h1>Quên mã PIN</h1><p>Nhập mật khẩu đồng bộ của phòng tập để đặt lại mã PIN (cần có mạng).</p>
-  <label class="f"><span>Mật khẩu đồng bộ</span><input id="f_key" type="password" autocapitalize="off" autocorrect="off"></label>
+  lockScreen(`<h1>Quên mã PIN</h1><p>Dán <b>mã kết nối</b> của phòng tập (hoặc mật khẩu đồng bộ) để đặt lại mã PIN (cần có mạng).</p>
+  <label class="f"><span>Mã kết nối hoặc mật khẩu</span><input id="f_key" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="YOGA1.…"></label>
   <div class="err" id="f_err"></div>
   <button class="btn full" onclick="App.verifyForgot()">Xác minh</button><button class="link" onclick="App.lockApp()">Quay lại</button>`);
 }
 async function verifyForgot() {
-  const k = fv('f_key');
+  const t = fv('f_key').trim(), o = parseCode(t), k = o ? o.k : t;
   if (!navigator.onLine) return $('#f_err').textContent = 'Cần có mạng để xác minh';
-  if (k !== CFG.key) return $('#f_err').textContent = 'Mật khẩu đồng bộ không đúng';
+  if (k !== CFG.key) return $('#f_err').textContent = 'Mã kết nối / mật khẩu không đúng của phòng này';
   try { await api('ping', {}); } catch (e) { return $('#f_err').textContent = e.message; }
   showPinSetup();
 }
